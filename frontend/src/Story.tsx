@@ -3,6 +3,7 @@ import { scrollToChapter, startStoryMotion } from './storyMotion';
 
 const base = import.meta.env.BASE_URL;
 const demoMode = import.meta.env.MODE === 'pages';
+const destination = demoMode ? '?demo' : '#login';
 const titles = ['Начало', 'Цели и бюджет', 'Продуктовая корзина', 'Твой рацион'];
 
 export function Arrow({ down = false }: { down?: boolean }) {
@@ -34,12 +35,14 @@ export function Story() {
         <button className="brand-button" onClick={() => goTo(0)} aria-label="RationOpt, начало"><Brand /></button>
         <div className="nav-links">
           <button className="text-link" onClick={() => goTo(1)}>Как это работает</button>
-          <a className="nav-cta" href="#planner">{demoMode ? 'Посмотреть меню' : 'Собрать меню'} <Arrow /></a>
+          {!demoMode && <a className="login-link" href={destination}>Войти</a>}
+          <a className="nav-cta" href={destination}>{demoMode ? 'Посмотреть меню' : 'Собрать меню'} <Arrow /></a>
           <button className="menu-toggle" aria-label={menu ? 'Закрыть меню' : 'Открыть меню'} aria-expanded={menu} onClick={() => setMenu(!menu)}>{menu ? <span>×</span> : <span className="menu-lines" />}</button>
         </div>
         {menu && <nav className="menu-popover" aria-label="Навигация по истории">
           {titles.map((title, index) => <button key={title} onClick={() => goTo(index)}>{title}</button>)}
-          <a href="#planner" onClick={() => setMenu(false)}>{demoMode ? 'Посмотреть меню' : 'Собрать меню'} <Arrow /></a>
+          {!demoMode && <a href={destination} onClick={() => setMenu(false)}>Войти в аккаунт</a>}
+          <a href={destination} onClick={() => setMenu(false)}>{demoMode ? 'Посмотреть меню' : 'Собрать меню'} <Arrow /></a>
         </nav>}
       </header>
       <div className="scene scene-hero" data-scene="0" aria-hidden="true"><div className="oversized hero-word">РАЦИОН.</div></div>
@@ -67,7 +70,7 @@ export function Story() {
             <p className="eyebrow"><span /> Твой план питания</p>
             <h1>Рацион в<br />твоём <em>ритме.</em></h1>
             <p className="hero-description">Меню на день или неделю, которое учитывает твой бюджет и цели по КБЖУ.</p>
-            <a href="#planner" className="pill primary">{demoMode ? 'Посмотреть пример' : 'Составить рацион'} <Arrow /></a>
+            <a href={destination} className="pill primary">{demoMode ? 'Посмотреть пример' : 'Составить рацион'} <Arrow /></a>
           </div>
         </section>
         <section className="scene scene-goals scene-foreground" data-scene="1" aria-hidden={active !== 1} inert={active !== 1}>
@@ -101,12 +104,12 @@ export function Story() {
             <p className="eyebrow"><span /> 1 или 7 дней</p>
             <h2>Готово.<br /><em>К столу!</em></h2>
             <p>Получи меню с порциями, рецептами и покупками. Меняй блюда в недельном плане.</p>
-            <a href="#planner" className="pill final-cta">{demoMode ? 'Посмотреть пример' : 'Собрать своё меню'} <Arrow /></a>
+            <a href={destination} className="pill final-cta">{demoMode ? 'Посмотреть пример' : 'Собрать своё меню'} <Arrow /></a>
           </div>
         </section>
       </div>
       <div className="story-bottom">
-        <button className="scroll-hint" onClick={() => active === 3 ? document.getElementById('planner')?.scrollIntoView({ behavior: 'smooth' }) : goTo(active + 1)}><span className="down-ring">↓</span><span>{active === 3 ? 'К планировщику' : active === 0 ? 'Листай, чтобы собрать блюдо' : 'Листай, чтобы узнать больше'}</span></button>
+        <button className="scroll-hint" onClick={() => active === 3 ? location.assign(destination) : goTo(active + 1)}><span className="down-ring">↓</span><span>{active === 3 ? 'К планировщику' : active === 0 ? 'Листай, чтобы собрать блюдо' : 'Листай, чтобы узнать больше'}</span></button>
         <nav className="progress" aria-label="Разделы истории">{titles.map((title, i) => <button key={title} aria-label={title} aria-current={active === i ? 'step' : undefined} onClick={() => goTo(i)}><span className="progress-track"><i className="progress-fill" /></span></button>)}</nav>
         <span className="chapter">{titles[active]}</span>
       </div>
