@@ -10,7 +10,9 @@ from threading import Lock
 from typing import Literal
 from uuid import uuid4
 
-from fastapi import FastAPI, HTTPException
+from fastapi import Depends, FastAPI, HTTPException, Request, Response
+from fastapi.responses import FileResponse
+from .auth import current, require_user, router
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
@@ -19,12 +21,14 @@ from .day import plan_day, plan_week
 from .retail import STORES, attach_products, snapshots
 from .store_feed import refresh
 from .swap import propose_swap
+from . import saved
 
 ROOT = Path(__file__).resolve().parents[1]
 DATABASE = Path(os.environ.get('RATIONOPT_CATALOG', ROOT / 'catalog.sqlite3'))
 FEEDS = Path(os.environ.get('RATIONOPT_STORE_FEEDS', ROOT / 'store_feeds.json'))
 MAGNIT_ONLINE = ('magnit', 'Онлайн-каталог', 'Без адреса')
 app = FastAPI(title='RationOpt')
+app.include_router(router)
 plans = OrderedDict()
 plans_lock = Lock()
 
@@ -35,7 +39,7 @@ class StoreRequest(BaseModel):
     branch: str
 
 
-class PlanRequest(BaseModel):
+class PlanRequest(BaseModel, validate_default=True):
     period: Literal[1, 7] = 7
     budget: Decimal = Field(gt=0, le=100_000_000, decimal_places=2)
     targets: tuple[Decimal, Decimal, Decimal, Decimal] = (2200, 120, 80, 250)
@@ -52,12 +56,12 @@ class SwapRequest(BaseModel):
     meal: Literal['breakfast', 'lunch', 'dinner']
 
 
-def remember(plan):
-    if 'days' not in plan:
+def remember(plan, owner):
+    if 'days' not in plan and 'meals' not in plan:
         return None
     plan_id = uuid4().hex
     with plans_lock:
-        plans[plan_id] = plan
+        plans[owner, plan_id] = plan
         if len(plans) > 128:
             plans.popitem(last=False)
     return plan_id
@@ -96,8 +100,37 @@ def stores():
         return dict(retailers=[dict(code=code, name=name) for code, name in STORES.items()], snapshots=list(locations.values()))
 
 
+def guest_owner(request: Request):
+    key = request.cookies.get('ration_guest', '')
+    if len(key) == 32 and all(char in '0123456789abcdef' for char in key):
+        return f'guest:{key}'
+    return None
+
+
+def plan_owner(request: Request, response: Response):
+    user = current(request)
+    if user:
+        return user['sub']
+    owner = guest_owner(request)
+    if owner:
+        return owner
+    key = uuid4().hex
+    response.set_cookie('ration_guest', key, max_age=86400, httponly=True,
+                        secure=request.url.scheme == 'https', samesite='lax')
+    return f'guest:{key}'
+
+
+def cached_plan(owner, key, request):
+    with plans_lock:
+        for candidate in (owner, guest_owner(request)):
+            if candidate is not None and (candidate, key) in plans:
+                plans.move_to_end((candidate, key))
+                return plans[candidate, key]
+    return None
+
+
 @app.post('/api/plan')
-def calculate(request: PlanRequest):
+def calculate(request: PlanRequest, owner: str = Depends(plan_owner)):
     with closing(connect(DATABASE)) as db:
         try:
             planner = plan_week if request.period == 7 else plan_day
@@ -121,33 +154,102 @@ def calculate(request: PlanRequest):
                     raise HTTPException(status_code=422, detail='Для этого магазина пока нет подтверждённых цен с названиями товаров.')
                 store = (match['retailer'], match['city'], match['branch'])
                 as_of = date.fromisoformat(match['checked_on'])
+            db.execute('BEGIN')
             result = planner(db, int(request.budget * 100), request.targets, request.tolerance,
                              excluded=request.excluded, as_of=as_of, store=store, **weekly)
             attach_products(db, result)
         except (ValueError, ArithmeticError) as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
-    return dict(plan=result, plan_id=remember(result))
+    result['inputs'] = request.model_dump(mode='json')
+    return dict(plan=result, plan_id=remember(result, owner))
 
 
 @app.post('/api/swap')
-def change_meal(request: SwapRequest):
-    with plans_lock:
-        plan = plans.get(request.plan_id)
-        if plan is not None:
-            plans.move_to_end(request.plan_id)
+def change_meal(request: SwapRequest, http: Request, owner: str = Depends(plan_owner)):
+    plan = cached_plan(owner, request.plan_id, http)
     if plan is None:
         raise HTTPException(status_code=404, detail='Срок действия плана истёк. Рассчитайте меню заново.')
     with closing(connect(DATABASE)) as db:
         try:
+            db.execute('BEGIN')
             result = propose_swap(db, plan, request.day, request.meal)
             if 'proposed' in result:
                 attach_products(db, result['proposed'])
         except (ValueError, ArithmeticError) as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
-    return dict(**result, plan_id=remember(result['proposed']) if 'proposed' in result else None)
+    if 'proposed' in result:
+        result['proposed']['inputs'] = plan['inputs']
+    return dict(**result, plan_id=remember(result['proposed'], owner) if 'proposed' in result else None)
+
+
+class SaveRequest(BaseModel):
+    plan_id: str
+    title: str = Field(min_length=1, max_length=80)
+
+
+@app.post('/api/saved')
+def save_menu(request: SaveRequest, http: Request, owner: str = Depends(require_user)):
+    plan = cached_plan(owner, request.plan_id, http)
+    if not plan:
+        raise HTTPException(404, 'Срок действия плана истёк. Рассчитай меню заново.')
+    if not request.title.strip():
+        raise HTTPException(422, 'Введи название рациона.')
+    saved.store(owner, request.plan_id, request.title.strip(), plan)
+    return {'id': request.plan_id}
+
+
+@app.get('/api/saved')
+def saved_menus(owner: str = Depends(require_user)):
+    return saved.list_for(owner)
+
+
+@app.get('/api/saved/{key}')
+def saved_menu(key: str, owner: str = Depends(require_user)):
+    plan = saved.load(owner, key)
+    if not plan:
+        raise HTTPException(404, 'Рацион не найден.')
+    return dict(plan=plan, plan_id=remember(plan, owner))
+
+
+class RenameMenu(BaseModel):
+    title: str = Field(min_length=1, max_length=80)
+
+
+class ReplaceMenu(BaseModel):
+    plan_id: str
+
+
+@app.patch('/api/saved/{key}')
+def edit_menu(key: str, request: RenameMenu | ReplaceMenu, owner: str = Depends(require_user)):
+    if isinstance(request, RenameMenu):
+        title = request.title.strip()
+        if not title:
+            raise HTTPException(422, 'Введи название рациона.')
+        changed = saved.rename(owner, key, title)
+    else:
+        with plans_lock:
+            plan = plans.get((owner, request.plan_id))
+        if not plan:
+            raise HTTPException(404, 'Срок действия расчёта истёк. Рассчитай меню заново.')
+        changed = saved.replace(owner, key, plan)
+    if not changed:
+        raise HTTPException(404, 'Рацион не найден.')
+    return {'id': key}
+
+
+@app.delete('/api/saved/{key}')
+def delete_menu(key: str, owner: str = Depends(require_user)):
+    if not saved.remove(owner, key):
+        raise HTTPException(404, 'Рацион не найден.')
+    return {'id': key}
 
 
 # The production build and API share one origin for local/offline use.
 DIST = ROOT / 'frontend' / 'dist'
 if DIST.is_dir():
+    @app.get('/account/')
+    @app.get('/account')
+    def account():
+        return FileResponse(DIST / 'index.html')
+
     app.mount('/', StaticFiles(directory=DIST, html=True), name='web')

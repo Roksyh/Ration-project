@@ -101,6 +101,12 @@ def _plan(db,budget_kopecks,targets,tolerance,excluded,as_of,store,seconds,perio
         info['settings'] = dict(budget_kopecks=budget_kopecks, targets=[g/SCALE for g in goal],
                                 tolerance=[t/100 for t in tol], excluded=sorted(excluded))
         return _week(groups, goal, bounds, packs, units, info, budget_kopecks, deadline, max_repeat,variety,swap)
+    if swap:
+        original, _, slot = swap
+        meal = MEALS[slot]
+        groups[meal] = [v for v in groups[meal] if v[0] != original[0][slot][0]]
+        if not groups[meal]:
+            return dict(info, status='no_swap')
     choices = []
     for meal, variants in groups.items():
         flags = [model.new_bool_var(f'{meal}_{v[0]}_{v[2]}') for v in variants]

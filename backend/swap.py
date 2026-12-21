@@ -1,25 +1,39 @@
 """Non-mutating preview of a replacement in an existing weekly plan."""
 from datetime import date
+from decimal import Decimal
 from .day import MEALS, _plan
 
 
 def propose_swap(db, plan, day, meal, *, seconds=10):
     if type(day) is not int or not 1 <= day <= 7 or meal not in MEALS:
         raise ValueError('Укажите день от 1 до 7 и breakfast, lunch или dinner')
-    if len(plan.get('days', [])) != 7 or 'settings' not in plan:
+    single = 'meals' in plan and 'inputs' in plan
+    if single and day != 1:
+        raise ValueError('В дневном рационе только один день')
+    if not single and (len(plan.get('days', [])) != 7 or 'settings' not in plan):
         raise ValueError('Нужен рассчитанный недельный план с параметрами')
     original = []
-    for entry in plan['days']:
+    days = [plan] if single else plan['days']
+    for entry in days:
         if [m['meal'] for m in entry['meals']] != list(MEALS):
             raise ValueError('Проверьте порядок приемов пищи')
         original.append([(m['recipe_id'],m['portions']*2) for m in entry['meals']])
-    new = _plan(db, **plan['settings'], as_of=date.fromisoformat(plan['as_of']),
-                store=plan['store'], seconds=seconds, period=7, max_repeat=plan['max_repeat'],
-                variety=plan['variety'], swap=(original, day-1, MEALS.index(meal)))
-    if 'days' not in new:
+    if single:
+        inputs = plan['inputs']
+        settings = dict(budget_kopecks=int(Decimal(inputs['budget']) * 100),
+                        targets=list(map(Decimal, inputs['targets'])),
+                        tolerance=list(map(Decimal, inputs['tolerance'])), excluded=inputs['excluded'])
+    else:
+        settings = plan['settings']
+    new = _plan(db, **settings, as_of=date.fromisoformat(plan['as_of']),
+                store=plan['store'], seconds=seconds, period=len(days), max_repeat=plan.get('max_repeat'),
+                variety=plan.get('variety', False), swap=(original, day-1, MEALS.index(meal)))
+    if single and 'meals' not in new:
+        return dict(status='no_swap') if new['status'] != 'timeout' else new
+    if not single and 'days' not in new:
         return new
     changes = []
-    for i,(before,after) in enumerate(zip(plan['days'],new['days']),1):
+    for i,(before,after) in enumerate(zip(days, [new] if single else new['days']),1):
         for a,b in zip(before['meals'],after['meals']):
             if (a['recipe_id'],a['portions']) != (b['recipe_id'],b['portions']):
                 changes.append(dict(day=i, meal=a['meal'], before=a.copy(), after=b.copy()))
