@@ -5,11 +5,16 @@ type MealType = 'breakfast' | 'lunch' | 'dinner';
 type Nutrients = [number, number, number, number];
 type Meal = { meal: MealType; recipe_id: number; name: string; portions: number; nutrients: Nutrients; ingredients: Record<string, number> };
 type Day = { nutrients: Nutrients; meals: Meal[] };
-type BasketItem = { name: string; unit: string; required: number; leftover: number; cost_kopecks: number; packs: { count: number; size: number; price_kopecks: number }[] };
-type Plan = Partial<Day> & { status: string; as_of: string; days?: Day[]; basket?: BasketItem[]; total_kopecks?: number; remaining_kopecks?: number; minimum_kopecks?: number; shortage_kopecks?: number; missing_prices?: string[] };
+type BasketItem = { name: string; unit: string; required: number; leftover: number; cost_kopecks: number; packs: { count: number; size: number; price_kopecks: number; title?: string; url?: string }[] };
+type Plan = Partial<Day> & { status: string; as_of: string; store?: [string, string, string] | null; days?: Day[]; basket?: BasketItem[]; total_kopecks?: number; remaining_kopecks?: number; minimum_kopecks?: number; shortage_kopecks?: number; missing_prices?: string[] };
 type Catalog = { products: { id: number; name: string; unit: string }[]; recipes: { id: number; name: string; instructions: string }[]; as_of: string };
 type Response = { plan: Plan; plan_id: string | null };
 type Swap = { status: string; plan_id: string | null; proposed?: Plan; changes?: { day: number; meal: MealType; before: Meal; after: Meal }[]; package_changes?: { name: string; unit: string; size: number; delta: number }[]; delta_kopecks?: number; old_kopecks?: number; new_kopecks?: number };
+type Snapshot = { retailer: string; city: string; branch: string; checked_on: string | null; online?: boolean };
+type StoreCatalog = { retailers: { code: string; name: string }[]; snapshots: Snapshot[] };
+const retailers = [{ code: '5ka', name: 'Пятёрочка' }, { code: 'magnit', name: 'Магнит' }, { code: 'chizhik', name: 'Чижик' }, { code: 'perekrestok', name: 'Перекрёсток' }];
+const exampleCities = ['Нижний Новгород', 'Москва', 'Санкт-Петербург', 'Казань', 'Екатеринбург'];
+
 type DemoData = { catalog: Catalog; plans: Record<1 | 7, Response>; swaps: Record<string, Swap> };
 const base = import.meta.env.BASE_URL;
 const demoMode = import.meta.env.MODE === 'pages';
@@ -60,11 +65,17 @@ export function Planner() {
   const [demo, setDemo] = useState<DemoData | null>(null);
   const [catalog, setCatalog] = useState<Catalog | null>(null);
   const [catalogError, setCatalogError] = useState('');
+  const [storeCatalog, setStoreCatalog] = useState<StoreCatalog | null>(null);
+  const [storeError, setStoreError] = useState(false);
+  const [city, setCity] = useState('');
+  const [retailer, setRetailer] = useState('magnit');
+  const [useOnline, setUseOnline] = useState(true);
+  const [branch, setBranch] = useState('');
   const [period, setPeriod] = useState<1 | 7>(7);
   const [budget, setBudget] = useState('5000');
   const [targets, setTargets] = useState(['2200', '120', '80', '250']);
   const [tolerances, setTolerances] = useState(['5', '5', '5', '5']);
-  const [repeat, setRepeat] = useState('3');
+  const [repeat, setRepeat] = useState('');
   const [variety, setVariety] = useState(true);
   const [excluded, setExcluded] = useState<number[]>([]);
   const [query, setQuery] = useState('');
@@ -91,8 +102,21 @@ export function Planner() {
     }
   }
   useEffect(loadCatalog, []);
+  function loadStores() {
+    setStoreError(false);
+    api<StoreCatalog>('/api/stores').then(setStoreCatalog).catch(() => setStoreError(true));
+  }
+  useEffect(() => { if (!demoMode) loadStores(); }, []);
+  const storeOptions = storeCatalog?.retailers ?? retailers;
+  const onlineStore = storeCatalog?.snapshots.find(row => row.retailer === retailer && row.online);
+  const onlineMode = !demoMode && retailer === 'magnit' && useOnline;
+  const repeatLimit = repeat || (onlineMode ? '4' : '3');
+  const cities = [...new Set([...(storeCatalog?.snapshots.filter(row => !row.online).map(row => row.city) ?? []), ...exampleCities])];
+  const locations = storeCatalog?.snapshots.filter(row => !row.online && row.retailer === retailer && row.city.toLocaleLowerCase('ru') === city.trim().toLocaleLowerCase('ru')) ?? [];
+  const selectedStore = onlineMode ? onlineStore : locations.length === 1 ? locations[0] : locations.find(row => row.branch === branch);
   const markDirty = () => setDirty(true);
   const plan = result?.plan;
+  const onlinePlan = plan?.store?.[0] === 'magnit' && plan.store[1] === 'Онлайн-каталог' && plan.store[2] === 'Без адреса';
   const days: Day[] = plan?.days ?? (plan?.meals && plan.nutrients ? [{ meals: plan.meals, nutrients: plan.nutrients }] : []);
   const currentDay = days[day];
   const products = catalog?.products.filter(p => p.name.toLocaleLowerCase('ru').includes(query.toLocaleLowerCase('ru'))) ?? [];
@@ -102,14 +126,20 @@ export function Planner() {
     if (value !== period) { setPeriod(value); if (budget === (period === 7 ? '5000' : '1500')) setBudget(value === 7 ? '5000' : '1500'); markDirty(); }
   }
 
-  async function calculate(event: FormEvent) {
+  function submitPlan(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (pending || swapPending || (!demoMode && !selectedStore)) return;
+    void calculate();
+  }
+
+  async function calculate() {
     setPending(true); setError('');
     try {
-      const next = demoMode ? demo?.plans[period] : await api<Response>('/api/plan', { period, budget, targets, tolerance: tolerances, max_repeat: Number(repeat), variety, excluded });
+      const store = selectedStore ? { retailer: selectedStore.retailer, city: selectedStore.city, branch: selectedStore.branch } : undefined;
+      const next = demoMode ? demo?.plans[period] : await api<Response>('/api/plan', { period, budget, targets, tolerance: tolerances, max_repeat: Number(repeatLimit), variety, excluded, store });
       if (!next) throw new Error('Готовый пример пока недоступен.');
-      setResult(next); setDay(0); setTab('menu'); setChecked([]); setDirty(false);
-      if (innerWidth < 850) requestAnimationFrame(() => resultRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }));
+      setResult(next); setDay(0); setTab(next.plan.store && next.plan.basket ? 'basket' : 'menu'); setChecked([]); setDirty(false);
+      requestAnimationFrame(() => resultRef.current?.scrollIntoView({ block: innerWidth < 850 ? 'start' : 'nearest' }));
     } catch (reason) { setError(reason instanceof Error ? reason.message : 'Не удалось рассчитать меню.'); }
     finally { setPending(false); }
   }
@@ -134,30 +164,50 @@ export function Planner() {
   return <main className="planner" id="planner">
     <header className="planner-nav"><a href="#home" aria-label="На главную"><Brand /></a><a href="#home" className="back-link">← На главную</a></header>
     <div className="planner-shell">
-      <div className="planner-heading"><div><p className="eyebrow"><span /> Планировщик питания</p><h2>Собери свой <em>рацион.</em></h2></div><p>{demoMode ? 'Открой готовый пример расчёта на день или неделю.' : 'Задай параметры и получи персональный план питания из каталога рецептов.'}</p></div>
+      <div className="planner-heading"><div><p className="eyebrow"><span /> Планировщик питания</p><h2>Собери свой <em>рацион.</em></h2></div><p>{demoMode ? 'Открой готовый пример расчёта на день или неделю.' : 'Выбери магазин и бюджет. В покупках будут конкретные товары, фасовки и ссылки на каталог.'}</p></div>
       <div className="workspace">
-        <form className="settings" onSubmit={calculate}>
+        <form className="settings" onSubmit={submitPlan}>
           {demoMode && <div className="notice" role="status">Демонстрационная версия. Примеры рассчитаны алгоритмом RationOpt. Для изменения параметров и последовательных замен нужен запущенный сервер.</div>}
           {demoMode && catalogError && <p className="notice error">{catalogError} <button type="button" className="text-button" onClick={loadCatalog}>Повторить</button></p>}
           <fieldset disabled={pending || swapPending}>
             <h3>Параметры</h3>
-            <label className="field-label">Период</label>
-            <div className="segmented" aria-label="Период расчёта">{([1, 7] as const).map(value => <button key={value} type="button" aria-pressed={period === value} onClick={() => choosePeriod(value)}>{value === 1 ? '1 день' : '7 дней'}</button>)}</div>
             <label className="field-label" htmlFor="budget">Бюджет на весь период</label>
             <div className="input-unit"><input id="budget" readOnly={demoMode} type="number" min=".01" max="100000000" step="0.01" required value={budget} onChange={e => { setBudget(e.target.value); markDirty(); }} /><span>₽</span></div>
+            {!demoMode && <div className="store-fields">
+              <label className="field-label" htmlFor="retailer">Магазин</label>
+              <select id="retailer" className="store-input" value={retailer} onChange={event => { setRetailer(event.target.value); setUseOnline(event.target.value === 'magnit'); setBranch(''); markDirty(); }}>
+                {storeOptions.map(store => <option key={store.code} value={store.code}>{store.name}</option>)}
+              </select>
+              {retailer === 'magnit' && <label className="check-label"><input type="checkbox" checked={useOnline} onChange={event => { setUseOnline(event.target.checked); markDirty(); }} /> Онлайн-каталог без адреса</label>}
+              {onlineMode ? <p className="settings-note">Цены открытого каталога Магнита. По адресу цена и наличие могут отличаться.</p> : <>
+                <label className="field-label" htmlFor="city">Город</label>
+                <input id="city" className="store-input" list="store-cities" value={city} placeholder="Выбери или введи город" onChange={event => { setCity(event.target.value); setBranch(''); markDirty(); }} />
+                <datalist id="store-cities">{cities.map(name => <option key={name} value={name} />)}</datalist>
+                {locations.length > 1 && <><label className="field-label" htmlFor="branch">Филиал</label><select id="branch" className="store-input" value={branch} onChange={event => { setBranch(event.target.value); markDirty(); }}><option value="">Выбери адрес</option>{locations.map(location => <option key={location.branch}>{location.branch}</option>)}</select></>}
+                {selectedStore && <p className="settings-note">{selectedStore.branch} · {selectedStore.checked_on ? `цены на ${dateLabel(selectedStore.checked_on)}` : 'цены проверим при расчёте'}</p>}
+                {storeCatalog && city.trim() && locations.length === 0 && <p className="notice store-notice" role="status">Для этого города и сети пока нет подтверждённых цен.</p>}
+              </>}
+              {storeError && <p className="settings-note">Каталог магазинов недоступен. <button className="text-button" type="button" onClick={loadStores}>Повторить</button></p>}
+            </div>}
+            <details className="advanced-settings" open={demoMode || undefined}>
+              <summary>{demoMode ? 'Параметры примера' : 'Настройки рациона'}</summary>
+            <label className="field-label">Период</label>
+            <div className="segmented" aria-label="Период расчёта">{([1, 7] as const).map(value => <button key={value} type="button" aria-pressed={period === value} onClick={() => choosePeriod(value)}>{value === 1 ? '1 день' : '7 дней'}</button>)}</div>
             <div className="target-head"><h4>Дневные цели КБЖУ</h4><span>Допуск ±%</span></div>
             <div className="target-fields">{nutrientLabels.map((label, index) => <div key={label} className="target-field"><label htmlFor={`target-${index}`}>{label}</label><div className="input-unit"><input id={`target-${index}`} readOnly={demoMode} aria-label={`${label}, дневная цель`} type="number" min={index === 0 ? '.01' : '0'} max="100000" step=".01" required value={targets[index]} onChange={e => { setTargets(values => values.map((value, i) => i === index ? e.target.value : value)); markDirty(); }} /><span>{nutrientUnits[index]}</span></div><div className="input-unit tolerance"><input aria-label={`Допуск: ${label}`} readOnly={demoMode} type="number" min="0" max="100" step=".01" required value={tolerances[index]} onChange={e => { setTolerances(values => values.map((value, i) => i === index ? e.target.value : value)); markDirty(); }} /><span>%</span></div></div>)}</div>
-            {period === 7 && <div className="weekly-settings"><label className="field-label" htmlFor="repeat">Максимум повторов блюда</label><select id="repeat" disabled={demoMode} value={repeat} onChange={e => { setRepeat(e.target.value); markDirty(); }}>{[1, 2, 3, 4, 5, 6, 7].map(n => <option value={n} key={n}>{n} {n === 1 ? 'раз' : n < 5 ? 'раза' : 'раз'}</option>)}</select><label className="check-label"><input type="checkbox" disabled={demoMode} checked={variety} onChange={e => { setVariety(e.target.checked); markDirty(); }} /> Разнообразие обедов и ужинов</label></div>}
+            {period === 7 && <div className="weekly-settings"><label className="field-label" htmlFor="repeat">Максимум повторов блюда</label><select id="repeat" disabled={demoMode} value={repeatLimit} onChange={e => { setRepeat(e.target.value); markDirty(); }}>{[1, 2, 3, 4, 5, 6, 7].map(n => <option value={n} key={n}>{n} {n === 1 ? 'раз' : n < 5 ? 'раза' : 'раз'}</option>)}</select><label className="check-label"><input type="checkbox" disabled={demoMode} checked={variety} onChange={e => { setVariety(e.target.checked); markDirty(); }} /> Разнообразие обедов и ужинов</label></div>}
             {!demoMode && <details className="exclude"><summary>Исключить продукты <span>{excluded.length > 0 ? `${excluded.length} выбрано` : '+'}</span></summary>{catalogError ? <p>{catalogError} <button type="button" className="text-button" onClick={loadCatalog}>Повторить</button></p> : <><input className="search" type="search" placeholder="Поиск продуктов" value={query} onChange={e => setQuery(e.target.value)} /><div className="product-list">{products.map(product => <label key={product.id} className="check-label"><input type="checkbox" checked={excluded.includes(product.id)} onChange={e => { setExcluded(old => e.target.checked ? [...old, product.id] : old.filter(id => id !== product.id)); markDirty(); }} /> {product.name}</label>)}{products.length === 0 && <p>{catalog ? 'Ничего не найдено' : 'Загружаем каталог…'}</p>}</div></>}</details>}
+            </details>
           </fieldset>
-          <button type="submit" className="pill primary calculate" disabled={pending || swapPending || (demoMode && !demo)}>{demoMode ? 'Показать пример' : pending ? 'Рассчитываем меню…' : 'Рассчитать меню'} {pending ? <span className="spinner" /> : <Arrow />}</button>
-          <p className="settings-note">Цены ориентировочные{catalog ? ` · ${dateLabel(catalog.as_of)}` : ''}.</p>
+          <button type="submit" className="pill primary calculate" disabled={pending || swapPending || (demoMode ? !demo : !selectedStore)}>{pending ? 'Рассчитываем меню…' : demoMode ? 'Показать пример' : 'Составить рацион'} {pending ? <span className="spinner" /> : <Arrow />}</button>
+          {!demoMode && !onlineMode && !selectedStore && <button type="button" className="text-button store-switch" onClick={() => { setRetailer('magnit'); setUseOnline(true); setBranch(''); markDirty(); }}>Выбрать онлайн-каталог Магнита</button>}
+          {demoMode && <p className="settings-note">Цены ориентировочные{catalog ? ` · ${dateLabel(catalog.as_of)}` : ''}.</p>}
         </form>
         <div className="results" ref={resultRef} aria-busy={pending}>
           {error && <div className="notice error" role="alert">{error}</div>}
-          {pending ? <div className="result-empty"><span className="large-spinner" /><h3>Собираем рацион</h3><p>Сравниваем блюда, порции и стоимость упаковок. Обычно это занимает несколько секунд.</p></div> : !plan ? <div className="result-empty"><img src={`${base}images/meals.webp`} alt="Пример блюд на день" /><h3>{demoMode ? 'Пример рациона' : 'Твой план — здесь'}</h3><p>{demoMode ? 'Выбери период, чтобы посмотреть меню, рецепты и список продуктов.' : 'После расчёта появятся меню, дневные показатели и единый список продуктов.'}</p></div> : !plan.basket || !currentDay ? <div className="result-empty result-failed" role="status"><span className="status-icon">!</span><h3>Пока нет подходящего плана</h3><p>{statusText(plan)}</p>{plan.missing_prices && plan.missing_prices.length > 0 && <p>Нет цен: {plan.missing_prices.join(', ')}.</p>}</div> : <>
+          {pending ? <div className="result-empty"><span className="large-spinner" /><h3>Собираем рацион</h3><p>Проверяем цены каталога и подбираем блюда в пределах бюджета.</p></div> : !plan ? <div className="result-empty"><img src={`${base}images/meals.webp`} alt="Пример блюд на день" /><h3>{demoMode ? 'Пример рациона' : 'Твой план — здесь'}</h3><p>{demoMode ? 'Выбери период, чтобы посмотреть меню, рецепты и список продуктов.' : 'После расчёта появятся меню, дневные показатели и единый список продуктов.'}</p></div> : !plan.basket || !currentDay ? <div className="result-empty result-failed" role="status"><span className="status-icon">!</span><h3>Пока нет подходящего плана</h3><p>{statusText(plan)}</p>{plan.missing_prices && plan.missing_prices.length > 0 && <p>Нет цен: {plan.missing_prices.join(', ')}.</p>}</div> : <>
             {dirty && <div className="notice" role="status">{demoMode ? 'Выбран другой период. Покажи пример заново, чтобы обновить меню.' : 'Параметры изменились. Рассчитай меню заново, чтобы обновить результат.'}</div>}
-            <div className="result-top"><div><p className="result-label">{demoMode && 'Пример · '}{plan.status === 'optimal' ? 'Оптимальный вариант' : 'Допустимый вариант'}</p><h3>{days.length === 7 ? 'Меню на неделю' : 'Меню на день'}</h3></div><div className="bill"><span>Общий чек</span><strong>{money(plan.total_kopecks ?? 0)}</strong><small>Остаток бюджета {money(plan.remaining_kopecks ?? 0)}</small></div></div>
+            <div className="result-top"><div><p className="result-label">{demoMode && 'Пример · '}{plan.store ? `${storeOptions.find(shop => shop.code === plan.store?.[0])?.name ?? plan.store[0]} · ${plan.store[1]}` : demoMode ? (plan.status === 'optimal' ? 'Оптимальный вариант' : 'Допустимый вариант') : 'Справочные цены RationOpt'}</p><h3>{days.length === 7 ? 'Меню на неделю' : 'Меню на день'}</h3></div><div className="bill"><span>{plan.store ? 'Общий чек' : 'Ориентировочная стоимость'}</span><strong>{money(plan.total_kopecks ?? 0)}</strong><small>Остаток бюджета {money(plan.remaining_kopecks ?? 0)}</small></div></div>
             {plan.status === 'feasible' && <p className="notice">Найден допустимый план. Оптимальность не доказана за отведённое время.</p>}
             <div className="result-tabs" role="group" aria-label="Раздел результатов"><button type="button" aria-pressed={tab === 'menu'} onClick={() => setTab('menu')}>Меню</button><button type="button" aria-pressed={tab === 'basket'} onClick={() => setTab('basket')}>Покупки <span>{plan.basket.length}</span></button></div>
             {tab === 'menu' ? <div className="menu-result">
@@ -166,8 +216,29 @@ export function Planner() {
               <div className="meal-list">{currentDay.meals.map(meal => <article className="meal" key={meal.meal}><div className="meal-main"><p className="meal-type">{mealNames[meal.meal]}</p><button className="recipe-name" onClick={() => setRecipe(meal)}>{meal.name} <span>↗</span></button><div className="meal-details">{format(meal.portions)} порц. · {format(meal.nutrients[0])} ккал · Б {format(meal.nutrients[1])} · Ж {format(meal.nutrients[2])} · У {format(meal.nutrients[3])}</div></div>{days.length > 1 && (!demoMode || result?.plan_id === 'demo-week') && <button className="swap-button" type="button" disabled={dirty || swapPending} onClick={() => requestSwap(meal.meal)}><span aria-hidden="true">↻</span> Заменить</button>}</article>)}</div>
               <p className="result-footnote">Нажми на название блюда, чтобы открыть состав и рецепт.</p>
               {demoMode && result?.plan_id === 'demo-replacement' && <p className="result-footnote">Для просмотра другой замены открой исходный пример заново.</p>}
-            </div> : <div className="basket-result"><p className="basket-progress">{checked.length} из {plan.basket.length} продуктов отмечено</p><div className="basket-table">{plan.basket.map(item => <label className={`basket-row ${checked.includes(item.name) ? 'checked' : ''}`} key={item.name}><input type="checkbox" checked={checked.includes(item.name)} onChange={e => setChecked(old => e.target.checked ? [...old, item.name] : old.filter(value => value !== item.name))} /><div><strong>{item.name}</strong><span>{item.packs.map(pack => `${pack.count} × ${format(pack.size)} ${units[item.unit]}`).join(' + ')} · останется {format(item.leftover)} {units[item.unit]}</span></div><b>{money(item.cost_kopecks)}</b></label>)}</div><div className="basket-total"><span>Итого за все покупки</span><strong>{money(plan.total_kopecks ?? 0)}</strong></div></div>}
-            <p className="result-footnote">Справочные цены на {dateLabel(plan.as_of)}.</p>
+            </div> : <div className="basket-result">
+              <p className="basket-progress">{checked.length} из {plan.basket.length} продуктов отмечено</p>
+              <div className="basket-table">{plan.basket.map(item => {
+                const purchased = checked.includes(item.name);
+                return <div className={`basket-row ${purchased ? 'checked' : ''}`} key={item.name}>
+                  <input type="checkbox" aria-label={`Отметить покупку: ${item.name}`} checked={purchased} onChange={event => {
+                    const checkedNow = event.target.checked;
+                    setChecked(old => checkedNow ? [...old, item.name] : old.filter(value => value !== item.name));
+                  }} />
+                  <div>
+                    {!plan.store && <strong>{item.name}</strong>}
+                    {item.packs.map(pack => <div key={pack.size}>
+                      {pack.title && pack.url && <strong><a className="product-source" href={pack.url} target="_blank" rel="noreferrer">{pack.title} ↗</a></strong>}
+                      <span>{pack.count} × {format(pack.size)} {units[item.unit]}{pack.title && ` · ${money(pack.price_kopecks)} за ${format(pack.size)} ${units[item.unit]}`}</span>
+                    </div>)}
+                    <span>Останется {format(item.leftover)} {units[item.unit]}</span>
+                  </div>
+                  <b>{money(item.cost_kopecks)}</b>
+                </div>;
+              })}</div>
+              <div className="basket-total"><span>Итого за все покупки</span><strong>{money(plan.total_kopecks ?? 0)}</strong></div>
+            </div>}
+            <p className="result-footnote">{onlinePlan ? `Цены онлайн-каталога на ${dateLabel(plan.as_of)}. По адресу цена и наличие могут отличаться.` : plan.store ? `Цены на ${dateLabel(plan.as_of)} · ${plan.store[1]}, ${plan.store[2]}.` : `Справочные цены на ${dateLabel(plan.as_of)}.`}</p>
           </>}
         </div>
       </div>

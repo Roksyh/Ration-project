@@ -21,7 +21,9 @@ def connect(path: str | Path = ":memory:") -> sqlite3.Connection:
             db.executescript(Path(__file__).with_name("stores.sql").read_text("utf-8"))
         if version in (0, 1, 2):
             db.executescript(Path(__file__).with_name("nutrients.sql").read_text("utf-8"))
-        elif version != 3:
+        if version in (0, 1, 2, 3):
+            db.executescript(Path(__file__).with_name("store_products.sql").read_text("utf-8"))
+        elif version != 4:
             raise ValueError(f"Неизвестная версия каталога {version}")
         return db
     except Exception:

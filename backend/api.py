@@ -2,6 +2,8 @@
 from collections import OrderedDict
 from contextlib import closing
 from datetime import date
+import json
+import os
 from decimal import Decimal
 from pathlib import Path
 from threading import Lock
@@ -14,13 +16,23 @@ from pydantic import BaseModel, Field
 
 from .catalog import connect
 from .day import plan_day, plan_week
+from .retail import STORES, attach_products, snapshots
+from .store_feed import refresh
 from .swap import propose_swap
 
 ROOT = Path(__file__).resolve().parents[1]
-DATABASE = ROOT / 'catalog.sqlite3'
+DATABASE = Path(os.environ.get('RATIONOPT_CATALOG', ROOT / 'catalog.sqlite3'))
+FEEDS = Path(os.environ.get('RATIONOPT_STORE_FEEDS', ROOT / 'store_feeds.json'))
+MAGNIT_ONLINE = ('magnit', 'Онлайн-каталог', 'Без адреса')
 app = FastAPI(title='RationOpt')
 plans = OrderedDict()
 plans_lock = Lock()
+
+
+class StoreRequest(BaseModel):
+    retailer: Literal['5ka', 'magnit', 'chizhik', 'perekrestok']
+    city: str
+    branch: str
 
 
 class PlanRequest(BaseModel):
@@ -31,6 +43,7 @@ class PlanRequest(BaseModel):
     excluded: list[int] = Field(default_factory=list)
     max_repeat: int = Field(default=3, ge=1, le=7)
     variety: bool = True
+    store: StoreRequest | None = None
 
 
 class SwapRequest(BaseModel):
@@ -65,14 +78,52 @@ def catalog():
         return dict(products=products, recipes=recipes, as_of=snapshot_date(db).isoformat())
 
 
+def configured_feeds():
+    default = json.loads(Path(__file__).with_name('magnit_online.json').read_text(encoding='utf-8'))
+    custom = json.loads(FEEDS.read_text(encoding='utf-8')) if FEEDS.is_file() else []
+    return [*custom, default]
+
+
+@app.get('/api/stores')
+def stores():
+    with closing(connect(DATABASE)) as db:
+        locations = {(row['retailer'], row['city'], row['branch']): row for row in snapshots(db)}
+        for feed in configured_feeds():
+            key = feed['retailer'], feed['city'], feed['branch']
+            locations.setdefault(key, dict(zip(('retailer', 'city', 'branch'), key), checked_on=None))
+        for key, row in locations.items():
+            row['online'] = key == MAGNIT_ONLINE
+        return dict(retailers=[dict(code=code, name=name) for code, name in STORES.items()], snapshots=list(locations.values()))
+
+
 @app.post('/api/plan')
 def calculate(request: PlanRequest):
     with closing(connect(DATABASE)) as db:
         try:
             planner = plan_week if request.period == 7 else plan_day
             weekly = dict(max_repeat=request.max_repeat, variety=request.variety) if request.period == 7 else {}
+            store = None
+            as_of = snapshot_date(db)
+            if request.store:
+                selected = request.store.model_dump()
+                def same_store(row):
+                    return all(row[k] == v for k, v in selected.items())
+
+                match = next((row for row in snapshots(db) if same_store(row)), None)
+                feed = next((row for row in configured_feeds() if same_store(row)), None)
+                if feed and (not match or match['checked_on'] != date.today().isoformat()):
+                    try:
+                        refresh(db, feed)
+                    except (OSError, ValueError) as exc:
+                        raise HTTPException(status_code=502, detail='Не удалось обновить цены с сайта выбранного магазина.') from exc
+                    match = next((row for row in snapshots(db) if same_store(row)), None)
+                if not match:
+                    raise HTTPException(status_code=422, detail='Для этого магазина пока нет подтверждённых цен с названиями товаров.')
+                store = (match['retailer'], match['city'], match['branch'])
+                as_of = date.fromisoformat(match['checked_on'])
             result = planner(db, int(request.budget * 100), request.targets, request.tolerance,
-                             excluded=request.excluded, as_of=snapshot_date(db), **weekly)
+                             excluded=request.excluded, as_of=as_of, store=store, **weekly)
+            attach_products(db, result)
         except (ValueError, ArithmeticError) as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
     return dict(plan=result, plan_id=remember(result))
@@ -89,6 +140,8 @@ def change_meal(request: SwapRequest):
     with closing(connect(DATABASE)) as db:
         try:
             result = propose_swap(db, plan, request.day, request.meal)
+            if 'proposed' in result:
+                attach_products(db, result['proposed'])
         except (ValueError, ArithmeticError) as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
     return dict(**result, plan_id=remember(result['proposed']) if 'proposed' in result else None)

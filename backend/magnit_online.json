@@ -1,0 +1,489 @@
+{
+  "retailer": "magnit",
+  "city": "Онлайн-каталог",
+  "branch": "Без адреса",
+  "pages": [
+    {
+      "url": "https://magnit.ru/catalog/63963-testmmmolochnyy_prilavok?page=6",
+      "products": [
+        {
+          "ingredient": "Йогурт натуральный 2%",
+          "size": 250,
+          "url": "https://magnit.ru/product/1000264408-savushkin_yogurt_grecheskiy_teos_natur_2_250g_pl_st_6",
+          "title": "Йогурт Савушкин Греческий Teos 2% 250г"
+        }
+      ]
+    },
+    {
+      "url": "https://magnit.ru/catalog/64121-testmmbakaleya?page=5",
+      "products": [
+        {
+          "ingredient": "Крупа перловая сухая",
+          "size": 400,
+          "url": "https://magnit.ru/product/1079990058-perlovaya_krupa_uvelka_5pak_kh80g",
+          "title": "Крупа Увелка Перловая 5пак*80г"
+        }
+      ]
+    },
+    {
+      "url": "https://magnit.ru/catalog/64121-testmmbakaleya?page=2",
+      "products": [
+        {
+          "ingredient": "Гречка сухая",
+          "size": 800,
+          "url": "https://magnit.ru/product/3152910002-krupa_grechnevaya_1_sort_fasovannaya_800g",
+          "title": "Крупа Гречневая первый сорт фасованная 800г"
+        },
+        {
+          "ingredient": "Масло подсолнечное",
+          "size": 500,
+          "url": "https://magnit.ru/product/8000063166-kubanochka_maslo_podsolnechnoe_raf_dez_0_5l_pl_but_grand_star",
+          "title": "Подсолнечное масло рафинированное Кубаночка 500мл"
+        },
+        {
+          "ingredient": "Макароны сухие",
+          "size": 400,
+          "url": "https://magnit.ru/product/1000222821-makfa_izdeliya_makaronnye_bantiki_korotkorez_figurnye_gruppa_a_vysshiy_sort_400g_polietilenovaya_upa",
+          "title": "Макароны Makfa Бантики 400г"
+        },
+        {
+          "ingredient": "Макароны сухие",
+          "size": 450,
+          "url": "https://magnit.ru/product/1000299639-makarony_gusto_di_roma_spaghettini_spagetti_450g",
+          "title": "Макароны Gusto Di Roma Spaghettini Спагетти 450г"
+        }
+      ]
+    },
+    {
+      "url": "https://magnit.ru/catalog/63829-testmmsneki",
+      "products": [
+        {
+          "ingredient": "Арахис",
+          "size": 150,
+          "url": "https://magnit.ru/product/1000425107-premier_of_taste_arakhis_150g_d_p_td_kholding",
+          "title": "Арахис натуральный Premiere of Taste 150г"
+        },
+        {
+          "ingredient": "Миндаль",
+          "size": 140,
+          "url": "https://magnit.ru/product/1000452753-premiere_of_taste_yadra_mindalya_naturalnye_140g",
+          "title": "Ядра миндаля натуральные Premiere of Taste 140г"
+        }
+      ]
+    },
+    {
+      "url": "https://magnit.ru/catalog/63829-testmmsneki?page=3",
+      "products": [
+        {
+          "ingredient": "Орех грецкий очищенный",
+          "size": 200,
+          "url": "https://magnit.ru/product/1000484953-orekh_gretskiy_ochishchennyy_v",
+          "title": "Орехи грецкие очищенные",
+          "unit": "200г"
+        },
+        {
+          "ingredient": "Арахис",
+          "size": 100,
+          "url": "https://magnit.ru/product/8000016127-ot_martina_arakhis_otb_obzharen_bez_soli_100g_st_b_martin",
+          "title": "Арахис От Мартина отборный обжаренный без соли 100г"
+        }
+      ]
+    },
+    {
+      "url": "https://magnit.ru/catalog/63905-testmmovoshchi_i_frukty",
+      "products": [
+        {
+          "ingredient": "Бананы",
+          "size": 1000,
+          "url": "https://magnit.ru/product/9072651501-banany",
+          "title": "Бананы",
+          "unit": "1кг"
+        },
+        {
+          "ingredient": "Огурцы",
+          "size": 500,
+          "url": "https://magnit.ru/product/3412110001-ogurtsy_gladkie",
+          "title": "Огурцы среднеплодные",
+          "unit": "500г"
+        },
+        {
+          "ingredient": "Лук репчатый",
+          "size": 700,
+          "url": "https://magnit.ru/product/9072651204-luk_repchatyy",
+          "title": "Лук репчатый",
+          "unit": "700г"
+        },
+        {
+          "ingredient": "Картофель",
+          "size": 2000,
+          "url": "https://magnit.ru/product/9072651210-kartofel_1kg",
+          "title": "Картофель",
+          "unit": "2кг"
+        },
+        {
+          "ingredient": "Морковь",
+          "size": 700,
+          "url": "https://magnit.ru/product/9072651201-morkov",
+          "title": "Морковь",
+          "unit": "700г"
+        },
+        {
+          "ingredient": "Помидоры",
+          "size": 500,
+          "url": "https://magnit.ru/product/3412070012-tomaty",
+          "title": "Томаты",
+          "unit": "500г"
+        },
+        {
+          "ingredient": "Перец сладкий",
+          "size": 550,
+          "url": "https://magnit.ru/product/1444282020-perets_krasnyy",
+          "title": "Перец красный",
+          "unit": "550г"
+        },
+        {
+          "ingredient": "Свекла",
+          "size": 600,
+          "url": "https://magnit.ru/product/3412070011-svekla",
+          "title": "Свекла",
+          "unit": "600г"
+        },
+        {
+          "ingredient": "Апельсины",
+          "size": 700,
+          "url": "https://magnit.ru/product/9072651503-apelsiny",
+          "title": "Апельсины",
+          "unit": "700г"
+        },
+        {
+          "ingredient": "Капуста белокочанная",
+          "size": 3000,
+          "url": "https://magnit.ru/product/9072651205-kapusta_belokochannaya_1kg",
+          "title": "Капуста белокочанная",
+          "unit": "3кг"
+        },
+        {
+          "ingredient": "Перец сладкий",
+          "size": 300,
+          "url": "https://magnit.ru/product/1444282021-perets_zhyeltyy_1kg",
+          "title": "Перец сладкий желтый",
+          "unit": "300г"
+        }
+      ]
+    },
+    {
+      "url": "https://magnit.ru/catalog/63905-testmmovoshchi_i_frukty?page=2",
+      "products": [
+        {
+          "ingredient": "Морковь",
+          "size": 1000,
+          "url": "https://magnit.ru/product/8000114060-morkov_mytaya_1kg_bf_",
+          "title": "Морковь мытая",
+          "unit": "1кг"
+        },
+        {
+          "ingredient": "Яблоки",
+          "size": 800,
+          "url": "https://magnit.ru/product/2400023187-yabloki_gala",
+          "title": "Яблоки Гала",
+          "unit": "800г"
+        },
+        {
+          "ingredient": "Кабачок",
+          "size": 700,
+          "url": "https://magnit.ru/product/3412080003-kabachki",
+          "title": "Кабачки",
+          "unit": "700г"
+        },
+        {
+          "ingredient": "Помидоры",
+          "size": 600,
+          "url": "https://magnit.ru/product/1000172258-tomaty_slivovidnye_600g",
+          "title": "Томаты сливовидные М Свежесть 600г"
+        }
+      ]
+    },
+    {
+      "url": "https://magnit.ru/catalog/63905-testmmovoshchi_i_frukty?page=4",
+      "products": [
+        {
+          "ingredient": "Груши",
+          "size": 800,
+          "url": "https://magnit.ru/product/8000173188-grusha_raduzhnaya_1kg",
+          "title": "Груши Радужные",
+          "unit": "800г"
+        },
+        {
+          "ingredient": "Яблоки",
+          "size": 1000,
+          "url": "https://magnit.ru/product/1444500129-yabloki_fasovannye",
+          "title": "Яблоки фасованные",
+          "unit": "1кг"
+        }
+      ]
+    },
+    {
+      "url": "https://magnit.ru/catalog/63963-testmmmolochnyy_prilavok",
+      "products": [
+        {
+          "ingredient": "Яйцо С1",
+          "size": 10,
+          "url": "https://magnit.ru/product/1000246228-leto_yaytsa_kurinoe_kategoriya_pervaya_10_0_65_kg_kartonnaya_upakovka_ooo_belyanka_16",
+          "title": "Яйца Лето С1 коричневые 10шт"
+        },
+        {
+          "ingredient": "Сыр российский",
+          "size": 180,
+          "url": "https://magnit.ru/product/1000531310-nikolaevskie_syrovarni_syr_rossiyskiy_50_180g",
+          "title": "Сыр Николаевские сыроварни Российский 50% 180г"
+        }
+      ]
+    },
+    {
+      "url": "https://magnit.ru/catalog/63963-testmmmolochnyy_prilavok?page=2",
+      "products": [
+        {
+          "ingredient": "Молоко 2,5%",
+          "size": 900,
+          "url": "https://magnit.ru/product/1000109163-moloko_past_2_5_0_9l_f_p_agrokompleks_10",
+          "title": "Молоко Агрокомплекс пастеризованное 2.5% 900мл"
+        },
+        {
+          "ingredient": "Творог 5%",
+          "size": 180,
+          "url": "https://magnit.ru/product/1000091079-korovka_iz_korenovki_tvorog_5_180g_fl_p_kmkk_12",
+          "title": "Творог Коровка из Кореновки 5% 180г"
+        },
+        {
+          "ingredient": "Сметана 15%",
+          "size": 300,
+          "url": "https://magnit.ru/product/8000099169-plate_v_goroshek_smetana_15_300g_pl_st",
+          "title": "Сметана Платье в Горошек 15% 300г"
+        }
+      ]
+    },
+    {
+      "url": "https://magnit.ru/catalog/63963-testmmmolochnyy_prilavok?page=3",
+      "products": [
+        {
+          "ingredient": "Сыр российский",
+          "size": 200,
+          "url": "https://magnit.ru/product/1000316962-brest_litovsk_syr_rossiyskiy_50_200g_p_up_savushkin",
+          "title": "Сыр Брест-Литовск Российский 50% 200г"
+        },
+        {
+          "ingredient": "Молоко 2,5%",
+          "size": 800,
+          "url": "https://magnit.ru/product/8000135023-moya_tsena_moloko_paster_2_5_800ml_f_p",
+          "title": "Молоко пастеризованное Моя цена 2.5% 800мл"
+        },
+        {
+          "ingredient": "Кефир 1%",
+          "size": 900,
+          "url": "https://magnit.ru/product/1000168019-agrokompleks_kefir_1_0_9kg_pl_but_agrokompleks_6",
+          "title": "Кефир Агрокомплекс 1% 900мл"
+        },
+        {
+          "ingredient": "Масло сливочное 82,5%",
+          "size": 180,
+          "url": "https://magnit.ru/product/8000037679-tochka_molochka_maslo_trad_82_5_180g_lin_k_yugagromedika",
+          "title": "Масло сливочное Точка молочка Традиционное 82.5% 180г"
+        }
+      ]
+    },
+    {
+      "url": "https://magnit.ru/catalog/64121-testmmbakaleya",
+      "products": [
+        {
+          "ingredient": "Овсяные хлопья",
+          "size": 500,
+          "url": "https://magnit.ru/product/1349400001-khlopya_ovsyanye_yasno_solnyshko_ekstra_500g",
+          "title": "Хлопья Овсяные №2 Ясно солнышко 500г"
+        },
+        {
+          "ingredient": "Овсяные хлопья",
+          "size": 350,
+          "url": "https://magnit.ru/product/2149400007-khlopya_ovsyanye_yasno_solnyshko_ekstra_350g",
+          "title": "Хлопья Ясно солнышко Овсяные №3 350г"
+        },
+        {
+          "ingredient": "Булгур сухой",
+          "size": 450,
+          "url": "https://magnit.ru/product/1000390742-magnit_bulgur_450g_poliet_up",
+          "title": "Крупа Булгур Premiere of Taste 450г"
+        },
+        {
+          "ingredient": "Мука пшеничная",
+          "size": 1000,
+          "url": "https://magnit.ru/product/8000102698-uvelka_muka_pshenich_khlebopekar_v_s_1kg_bum_up_shadrinskiy",
+          "title": "Мука пшеничная Увелка 1кг"
+        }
+      ]
+    },
+    {
+      "url": "https://magnit.ru/catalog/64121-testmmbakaleya?page=3",
+      "products": [
+        {
+          "ingredient": "Гречка сухая",
+          "size": 500,
+          "url": "https://magnit.ru/product/1000109812-prosto_krupa_grechnevaya_500g_k_up_angstrem_treyding_6",
+          "title": "Крупа Prosto Гречневая ядрица 8пак*62.5г"
+        },
+        {
+          "ingredient": "Гречка сухая",
+          "size": 400,
+          "url": "https://magnit.ru/product/1000175641-krupa_grechnevaya_uvelka_ekstra_5pak_kh80g",
+          "title": "Крупа Увелка Гречневая ядрица Экстра 5пак*80г"
+        },
+        {
+          "ingredient": "Рис длиннозерный сухой",
+          "size": 500,
+          "url": "https://magnit.ru/product/1000383807-agro_alyans_ris_super_basmati_500g_pach_yuzhriskom_8",
+          "title": "Рис Агро-альянс супер басмати 500г"
+        }
+      ]
+    },
+    {
+      "url": "https://magnit.ru/catalog/64121-testmmbakaleya?page=4",
+      "products": [
+        {
+          "ingredient": "Масло подсолнечное",
+          "size": 900,
+          "url": "https://magnit.ru/product/1000029331-maslo_podsolnechnoe_rafinirovannoe_dezodorirovannoe_900ml",
+          "title": "Масло подсолнечное 900мл"
+        }
+      ]
+    },
+    {
+      "url": "https://magnit.ru/catalog/64199-testmmkonservy",
+      "products": [
+        {
+          "ingredient": "Томатная паста",
+          "size": 140,
+          "url": "https://magnit.ru/product/8000038156-baysad_tomatnaya_pasta_originalnaya_140g",
+          "title": "Томатная паста Baisad Оригинальная 140г"
+        },
+        {
+          "ingredient": "Томатная паста",
+          "size": 70,
+          "url": "https://magnit.ru/product/1000316545-magnit_tomatnaya_pasta_70g_sashet_35",
+          "title": "Томатная паста Магнит 70г"
+        }
+      ]
+    },
+    {
+      "url": "https://magnit.ru/catalog/64243-testmmptitsa_myaso_ryba",
+      "products": [
+        {
+          "ingredient": "Куриная грудка",
+          "size": 1100,
+          "url": "https://magnit.ru/product/1000325093-fermerskiy_produkt_file_tsypl_broylera_okhl",
+          "title": "Филе цыпленка-бройлера Фермерский Продукт",
+          "unit": "1.10кг"
+        }
+      ]
+    },
+    {
+      "url": "https://magnit.ru/catalog/64243-testmmptitsa_myaso_ryba?page=2",
+      "products": [
+        {
+          "ingredient": "Филе куриного бедра",
+          "size": 900,
+          "url": "https://magnit.ru/product/1000189765-file_bedra_tsyplenka_broylera_okhlazhdennoe",
+          "title": "Филе бедра цыпленка-бройлера Петелинка",
+          "unit": "900г"
+        },
+        {
+          "ingredient": "Филе индейки",
+          "size": 300,
+          "url": "https://magnit.ru/product/8000070467-indilayt_gulyash_iz_file_bedra_indeyki_300g_lotok_penmolin",
+          "title": "Гуляш из филе бедра индейки Индилайт 300г"
+        }
+      ]
+    },
+    {
+      "url": "https://magnit.ru/catalog/64243-testmmptitsa_myaso_ryba?page=4",
+      "products": [
+        {
+          "ingredient": "Говяжий фарш",
+          "size": 400,
+          "url": "https://magnit.ru/product/1000289907-farsh_eatmeat_govyazhiy_400g",
+          "title": "Фарш М Свежесть говяжий 400г"
+        }
+      ]
+    },
+    {
+      "url": "https://magnit.ru/catalog/64467-testmmzamorozka",
+      "products": [
+        {
+          "ingredient": "Клубника замороженная",
+          "size": 300,
+          "url": "https://magnit.ru/product/1000543024-green_ribbon_klubnika_zamor_300g",
+          "title": "Клубника Green Ribbon быстрозамороженная 300г"
+        },
+        {
+          "ingredient": "Брокколи замороженная",
+          "size": 400,
+          "url": "https://magnit.ru/product/1000180806-kapusta_brokkoli_hortex_400g",
+          "title": "Капуста брокколи Agama быстрозамороженная 400г"
+        }
+      ]
+    },
+    {
+      "url": "https://magnit.ru/catalog/4998-ryba_moreprodukty?page=2",
+      "products": [
+        {
+          "ingredient": "Филе минтая",
+          "size": 200,
+          "url": "https://magnit.ru/product/2299900830-pf_iz_ryby_mintay_file_izgot_iz_morozh_syrya_sp_gm",
+          "title": "Филе Минтая",
+          "unit": "200г"
+        }
+      ]
+    },
+    {
+      "url": "https://magnit.ru/catalog/4998-ryba_moreprodukty?page=3",
+      "products": [
+        {
+          "ingredient": "Филе минтая",
+          "size": 400,
+          "url": "https://magnit.ru/product/1000200904-file_mintaya_s_m_400g_v_u_6",
+          "title": "Филе минтая без кожи 400г"
+        }
+      ]
+    },
+    {
+      "url": "https://magnit.ru/catalog/65001-testmmkhleb_i_vypechka",
+      "products": [
+        {
+          "ingredient": "Хлеб цельнозерновой",
+          "size": 550,
+          "url": "https://magnit.ru/product/1000310438-ayutinskiy_khleb_khdeb_remeslennyy_iz_tselnozernovoy_muki_tselnozernovoy_pshenichnyy_v_narezke_0_55k",
+          "title": "Хлеб ремесленный цельнозерновой нарезанный Аютинский хлеб 550г"
+        }
+      ]
+    },
+    {
+      "url": "https://magnit.ru/catalog/65001-testmmkhleb_i_vypechka?page=2",
+      "products": [
+        {
+          "ingredient": "Лаваш тонкий",
+          "size": 300,
+          "url": "https://magnit.ru/product/1000048834-lavash_armyanskiy_tonkiy_300g_p_up_lavina",
+          "title": "Лаваш Армянский тонкий ХК Лавина 300г"
+        }
+      ]
+    },
+    {
+      "url": "https://magnit.ru/catalog/65001-testmmkhleb_i_vypechka?page=3",
+      "products": [
+        {
+          "ingredient": "Хлеб цельнозерновой",
+          "size": 250,
+          "url": "https://magnit.ru/product/1000295812-khleb_tselnozernovoy_rzhanoy_v_narezke_0_25_kg_polietilenovaya_upakovka_donskie_pekarnye_traditsii_o",
+          "title": "Хлеб Цельнозерновой нарезанный Грiдневъ 250г"
+        }
+      ]
+    }
+  ]
+}

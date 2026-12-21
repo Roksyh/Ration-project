@@ -362,3 +362,11 @@ input[type=checkbox] { accent-color: var(--forest); width: 17px; height: 17px; m
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { scroll-behavior: auto !important; animation-duration: .01ms !important; transition-duration: .01ms !important; }
 }
+
+.store-input { width: 100%; padding: 10px 11px; border: 1px solid #d7d0c0; border-radius: 9px; background: #fbf8f1; color: var(--ink); font-size: 13px; }
+.advanced-settings { margin: 18px 0; border-top: 1px solid #d7d0c0; padding-top: 13px; }
+.advanced-settings > summary { cursor: pointer; font-size: 12px; font-weight: 750; }
+.store-notice { margin: 12px 0 0; }
+.calculate .arrow { flex-shrink: 0; }
+.product-source { display: block; color: var(--ink); font-weight: 700; text-decoration: underline; text-underline-offset: 2px; }
+.store-switch { margin-top: 12px; font-size: 13px; }
