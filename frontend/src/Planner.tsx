@@ -119,6 +119,8 @@ export function Planner({ account, onLogin }: { account?: ReactNode; onLogin?: (
   const [shelf, setShelf] = useState<{ item: BasketItem; pack: Pack } | null>(null);
   const [shelfPrice, setShelfPrice] = useState('');
   const [unavailable, setUnavailable] = useState(false);
+  const [shelfEdits, setShelfEdits] = useState<ShelfEdit[]>([]);
+  const [receiptTotal, setReceiptTotal] = useState('');
   const [checked, setChecked] = useState<string[]>([]);
   const resultRef = useRef<HTMLDivElement>(null);
   const [library, setLibrary] = useState(!demoMode && location.hash === '#saved');
@@ -182,6 +184,7 @@ export function Planner({ account, onLogin }: { account?: ReactNode; onLogin?: (
         setItems(old => old?.filter(i => i.id !== item.id));
         if (savedId === item.id) {
           setSavedId(''); setSavedTitle(''); setModified(false); setResult(null);
+          setShelfEdits([]); setReceiptTotal('');
         }
       } else {
         const name = newName.trim();
@@ -217,6 +220,7 @@ export function Planner({ account, onLogin }: { account?: ReactNode; onLogin?: (
       setRetailer(input.store?.retailer ?? 'magnit'); setCity(input.store?.city ?? '');
       setBranch(input.store?.branch ?? ''); setUseOnline(!input.store || isOnlineStore(input.store));
       setResult(next); setDay(0); setTab(next.plan.store ? 'basket' : 'menu'); setChecked([]); setDirty(false);
+      setShelfEdits([]); setReceiptTotal('');
       setError(''); setSavedTitle(item.title); setSavedId(item.id); setModified(false);
       location.hash = 'planner';
     } catch { setLibraryError('Не удалось открыть рацион. Попробуй ещё раз.'); }
@@ -255,6 +259,8 @@ export function Planner({ account, onLogin }: { account?: ReactNode; onLogin?: (
   const toBuy = basket.filter(item => item.packs.length > 0);
   const homeStock = Object.entries(pantry).filter(([name]) => catalog?.products.some(product => product.name === name));
   const previewTitle = previewKind === 'shopping' ? 'Пересчёт покупок' : 'Замена блюда';
+  const actualTotal = Math.round(Number(receiptTotal) * 100);
+  const receiptDelta = actualTotal - (plan?.total_kopecks ?? 0);
 
   function choosePeriod(value: 1 | 7) {
     if (value !== period) { setPeriod(value); if (budget === (period === 7 ? '5000' : '1500')) setBudget(value === 7 ? '5000' : '1500'); markDirty(); }
@@ -278,6 +284,7 @@ export function Planner({ account, onLogin }: { account?: ReactNode; onLogin?: (
       if (!next) throw new Error('Готовый пример пока недоступен.');
       if (savedId && !next.plan_id) { setError(statusText(next.plan)); return; }
       setResult(next); setModified(Boolean(savedId)); setDay(0); setTab(next.plan.store && next.plan.basket ? 'basket' : 'menu'); setChecked([]); setDirty(false);
+      setShelfEdits([]); setReceiptTotal('');
       requestAnimationFrame(() => resultRef.current?.scrollIntoView({ block: innerWidth < 850 ? 'start' : 'nearest' }));
     } catch (reason) { setError(reason instanceof Error ? reason.message : 'Не удалось рассчитать меню.'); }
     finally { setPending(false); }
@@ -296,16 +303,26 @@ export function Planner({ account, onLogin }: { account?: ReactNode; onLogin?: (
     finally { setSwapPending(false); }
   }
 
-  async function replanShopping(event: FormEvent) {
+  function queueShelfEdit(event: FormEvent) {
     event.preventDefault();
-    if (!result?.plan_id || !shelf || swapPending) return;
+    if (!shelf) return;
     const edit = {
       name: shelf.item.name, size: shelf.pack.size,
       price_kopecks: unavailable ? null : Math.round(Number(shelfPrice) * 100),
     };
-    setShelf(null); setPreviewKind('shopping'); setSwap(null); setSwapError(''); setSwapOpen(true); setSwapPending(true);
+    setShelfEdits(old => {
+      const others = old.filter(change => change.name !== edit.name || change.size !== edit.size);
+      return edit.price_kopecks === shelf.pack.price_kopecks ? others : [...others, edit];
+    });
+    if (unavailable) setChecked(old => old.filter(name => name !== edit.name));
+    setShelf(null);
+  }
+
+  async function replanShopping() {
+    if (!result?.plan_id || !shelfEdits.length || swapPending) return;
+    setPreviewKind('shopping'); setSwap(null); setSwapError(''); setSwapOpen(true); setSwapPending(true);
     try {
-      setSwap(await api<Swap>('/api/shopping', { plan_id: result.plan_id, checked, edits: [edit] }));
+      setSwap(await api<Swap>('/api/shopping', { plan_id: result.plan_id, checked, edits: shelfEdits }));
     } catch (reason) { setSwapError(reason instanceof Error ? reason.message : 'Не удалось пересчитать покупки.'); }
     finally { setSwapPending(false); }
   }
@@ -326,6 +343,7 @@ export function Planner({ account, onLogin }: { account?: ReactNode; onLogin?: (
     if (!swap?.proposed || !swap.plan_id) return;
     setModified(Boolean(savedId));
     setResult({ plan: swap.proposed, plan_id: swap.plan_id }); setSwapOpen(false); setSwap(null); setChecked([]);
+    setShelfEdits([]);
   }
 
   return <main className="planner" id="planner">
@@ -454,23 +472,34 @@ export function Planner({ account, onLogin }: { account?: ReactNode; onLogin?: (
               {demoMode && result?.plan_id === 'demo-replacement' && <p className="result-footnote">Для просмотра другой замены открой исходный пример заново.</p>}
             </div> : <div className="basket-result">
               {toBuy.length > 0 && <p className="basket-progress">{checked.length} из {toBuy.length} продуктов отмечено</p>}
+              {shelfEdits.length > 0 && <div className="basket-edits">
+                <button type="button" className="pill primary" disabled={dirty || saving || swapPending} onClick={replanShopping}>Пересчитать покупки · {shelfEdits.length} <Arrow /></button>
+                <button type="button" className="text-button" disabled={saving || swapPending} onClick={() => setShelfEdits([])}>Сбросить поправки</button>
+              </div>}
               <div className="basket-table">{toBuy.map(item => {
                 const purchased = checked.includes(item.name);
+                const missing = shelfEdits.some(edit => edit.name === item.name && edit.price_kopecks === null);
                 return <div className={`basket-row ${purchased ? 'checked' : ''}`} key={item.name}>
-                  <input type="checkbox" aria-label={`Отметить покупку: ${item.name}`} checked={purchased} onChange={event => {
+                  <input type="checkbox" aria-label={`Отметить покупку: ${item.name}`} checked={purchased} disabled={missing} onChange={event => {
                     const checkedNow = event.target.checked;
                     setChecked(old => checkedNow ? [...old, item.name] : old.filter(value => value !== item.name));
                   }} />
                   <div>
                     {!plan.store && <strong>{item.name}</strong>}
-                    {item.packs.map(pack => <div key={pack.size}>
-                      {pack.title && <strong>{pack.url ? <a className="product-source" href={pack.url} target="_blank" rel="noreferrer">{pack.title} ↗</a> : pack.title}</strong>}
-                      <span>{pack.count} × {format(pack.size)} {units[item.unit]} · {money(pack.price_kopecks)} за упаковку
-                        {plan.shopping?.edits.some(edit => edit.name === item.name && edit.size === pack.size) && ' · цена с полки'}</span>
-                      {!demoMode && plan.store && <button type="button" className="text-button shelf-action" disabled={purchased || dirty || saving || swapPending} aria-label={`Цена или наличие: ${pack.title ?? item.name}, ${pack.size} ${units[item.unit]}`} onClick={() => {
-                        setShelf({ item, pack }); setShelfPrice(String(pack.price_kopecks / 100)); setUnavailable(false);
-                      }}>Цена или наличие</button>}
-                    </div>)}
+                    {item.packs.map(pack => {
+                      const edit = shelfEdits.find(change => change.name === item.name && change.size === pack.size);
+                      return <div key={pack.size}>
+                        {pack.title && <strong>{pack.url ? <a className="product-source" href={pack.url} target="_blank" rel="noreferrer">{pack.title} ↗</a> : pack.title}</strong>}
+                        <span>{pack.count} × {format(pack.size)} {units[item.unit]} · {money(pack.price_kopecks)} за упаковку
+                          {plan.shopping?.edits.some(correction => correction.name === item.name && correction.size === pack.size) && ' · цена с полки'}</span>
+                        {edit && <span className="queued-edit">{edit.price_kopecks === null ? 'Нет в магазине' : `Цена с полки ${money(edit.price_kopecks)}`} · к пересчёту</span>}
+                        {!demoMode && plan.store && <button type="button" className="text-button shelf-action" disabled={dirty || saving || swapPending} aria-label={`Цена или наличие: ${pack.title ?? item.name}, ${pack.size} ${units[item.unit]}`} onClick={() => {
+                          setShelf({ item, pack });
+                          setShelfPrice(String((edit?.price_kopecks ?? pack.price_kopecks) / 100));
+                          setUnavailable(edit?.price_kopecks === null);
+                        }}>Цена или наличие</button>}
+                      </div>;
+                    })}
                     {Boolean(item.from_home) && <span>Из домашних запасов {format(item.from_home ?? 0)} {units[item.unit]}</span>}
                     <span>Останется {format(item.leftover)} {units[item.unit]}</span>
                   </div>
@@ -486,6 +515,13 @@ export function Planner({ account, onLogin }: { account?: ReactNode; onLogin?: (
                 {basket.filter(item => !item.packs.length && item.from_home).map(item => <p key={item.name}>{item.name} · {format(item.from_home ?? 0)} {units[item.unit]}</p>)}
               </details>}
               <div className="basket-total"><span>Итого за все покупки</span><strong>{money(plan.total_kopecks ?? 0)}</strong></div>
+              {!demoMode && plan.store && <details className="exclude shopping-summary receipt-summary" open={receiptTotal !== '' || undefined}>
+                <summary>Сверить с чеком</summary>
+                <label className="field-label" htmlFor="receipt-total">Фактически заплачено за продукты из списка</label>
+                <div className="input-unit"><input id="receipt-total" type="number" min="0" max="100000000" step=".01" value={receiptTotal} onChange={event => setReceiptTotal(event.target.validity.valid ? event.target.value : receiptTotal)} /><span>₽</span></div>
+                {receiptTotal !== '' && <p role="status">{receiptDelta === 0 ? 'Сумма совпала с расчётом.' :
+                  `По чеку на ${money(Math.abs(receiptDelta))} ${receiptDelta > 0 ? 'дороже' : 'дешевле'} расчёта.`}</p>}
+              </details>}
               {!demoMode && basket.some(item => item.leftover > 0) && <div className="carry-stock">
                 <button type="button" className="text-button" disabled={dirty || saving || swapPending} onClick={carryStock}>Перенести остатки на следующую неделю</button>
                 <p className="settings-note">Добавим ожидаемые остатки после этого меню. Количество можно уточнить перед расчётом.</p>
@@ -522,13 +558,12 @@ export function Planner({ account, onLogin }: { account?: ReactNode; onLogin?: (
     {recipe && <Modal title={recipe.name} onClose={() => setRecipe(null)}><p className="dialog-subtitle">{format(recipe.portions)} порц. · {mealNames[recipe.meal]}</p><NutrientRow values={recipe.nutrients} /><h4>Ингредиенты</h4><div className="ingredients">{Object.entries(recipe.ingredients).map(([name, qty]) => <div key={name}><span>{name}</span><b>{format(qty)} {units[catalog?.products.find(product => product.name === name)?.unit ?? ''] ?? ''}</b></div>)}</div><h4>Приготовление</h4><p className="instructions">{selectedRecipe?.instructions ?? 'Инструкция пока недоступна.'}</p></Modal>}
     {shelf && <Modal title="Цена и наличие в магазине" onClose={() => setShelf(null)}>
       <p className="dialog-subtitle">{shelf.pack.title ?? shelf.item.name} · {format(shelf.pack.size)} {units[shelf.item.unit]}</p>
-      <form onSubmit={replanShopping}>
+      <form onSubmit={queueShelfEdit}>
         <label className="check-label"><input type="checkbox" checked={unavailable} onChange={event => setUnavailable(event.target.checked)} /> Этого товара нет в магазине</label>
         <label className="field-label" htmlFor="shelf-price">Цена за упаковку</label>
         <div className="input-unit"><input id="shelf-price" type="number" min=".01" max="1000000" step=".01" required disabled={unavailable} value={shelfPrice} onChange={event => setShelfPrice(event.target.value)} /><span>₽</span></div>
-        {checked.length > 0 && <p className="settings-note">Отмеченные покупки войдут в новый расчёт по указанным в списке ценам.</p>}
         <div className="dialog-actions">
-          <button className="pill primary">Пересчитать <Arrow /></button>
+          <button className="pill primary">Добавить поправку <Arrow /></button>
           <button type="button" className="pill outline" onClick={() => setShelf(null)}>Отмена</button>
         </div>
       </form>

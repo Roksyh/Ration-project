@@ -286,8 +286,7 @@ input[type=checkbox] { accent-color: var(--forest); width: 17px; height: 17px; m
 .basket-row div { display: flex; flex-direction: column; gap: 3px; }
 .basket-row strong, .basket-row b { font-size: 13px; font-weight: 750; }
 .basket-row span { font-size: 11px; color: #6d7165; line-height: 1.5; }
-.basket-row.checked div { opacity: .55; }
-.basket-row.checked strong { text-decoration: line-through; }
+.basket-row.checked strong { color: #5d6758; text-decoration: line-through; }
 .basket-total { display: flex; justify-content: space-between; gap: 15px; padding: 17px 0 0; align-items: center; font-size: 13px; font-weight: 750; }
 .basket-total strong { font-size: 23px; }
 .planner-footer { display: flex; padding: 26px var(--gutter); gap: 20px; align-items: center; justify-content: space-between; border-top: 1px solid #ddd7c8; font-size: 12px; color: #67725d; }
@@ -436,3 +435,8 @@ input[type=checkbox] { accent-color: var(--forest); width: 17px; height: 17px; m
 .shopping-summary p { line-height: 1.55; }
 .carry-stock { padding-top: 14px; margin-top: 15px; border-top: 1px solid #e1dbcc; font-size: 13px; }
 .carry-stock p { margin-top: 5px; }
+.basket-edits { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; margin: 0 0 10px; }
+.basket-edits .pill { font-size: 13px; }
+.basket-edits .text-button { font-size: 12px; }
+.basket-row .queued-edit { color: #835038; font-weight: 700; }
+.receipt-summary .input-unit { max-width: 220px; }
