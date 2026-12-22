@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { Arrow, Brand } from './Story';
-import { DashboardOverview, DashboardShell, StockTable, dashboardView, type DashboardView, type StockEntry } from './Dashboard';
+import { DashboardOverview, DashboardShell, StockTable, dashboardView, type CompletedWeek, type DashboardView, type StockEntry } from './Dashboard';
 import { mealNames, units, nutrientLabels, nutrientUnits, format, money, dateLabel } from './plannerMetrics';
 
 type MealType = 'breakfast' | 'lunch' | 'dinner';
@@ -182,6 +182,9 @@ export function Planner({ account }: { account?: ReactNode }) {
   const [weekBusy, setWeekBusy] = useState(false);
   const [weekError, setWeekError] = useState('');
   const [stockReview, setStockReview] = useState<Record<string, string> | null>(null);
+  const [history, setHistory] = useState<CompletedWeek[]>();
+  const [historyError, setHistoryError] = useState('');
+  const [historyVersion, setHistoryVersion] = useState(0);
 
   useEffect(() => {
     if (!demoMode && pantryIsLocal) {
@@ -245,6 +248,16 @@ export function Planner({ account }: { account?: ReactNode }) {
     void loadWeek();
     return () => { active = false; };
   }, [signedIn]);
+
+  useEffect(() => {
+    if (!signedIn || demoMode) return;
+    let active = true;
+    setHistoryError('');
+    api<CompletedWeek[]>('/api/week/history')
+      .then(data => { if (active) setHistory(data); })
+      .catch(() => { if (active) setHistoryError('Не удалось загрузить историю недель.'); });
+    return () => { active = false; };
+  }, [signedIn, historyVersion]);
 
   async function save(event: FormEvent) {
     event.preventDefault();
@@ -513,9 +526,13 @@ export function Planner({ account }: { account?: ReactNode }) {
       const next = await api<WeekProgress>('/api/week/finish', {
         revision: week.revision,
         pantry: Object.fromEntries(Object.entries(stockReview).filter(([, amount]) => Number(amount) > 0)),
+        receipt_total: receiptTotal === '' ? null : receiptTotal,
       });
       setWeek(next); setTrackedWeek(undefined); setStockReview(null); setResult(null);
+      setReceiptTotal(''); setChecked([]); setShelfEdits([]);
       setSavedId(''); setSavedTitle(''); setModified(false);
+      setHistory(undefined); setHistoryVersion(version => version + 1);
+      location.hash = 'overview';
       window.scrollTo(0, 0);
     } catch (e) { setWeekError(e instanceof Error ? e.message : 'Не удалось завершить неделю.'); }
     finally { setWeekBusy(false); }
@@ -600,7 +617,8 @@ export function Planner({ account }: { account?: ReactNode }) {
       <DashboardOverview plan={plan} days={days} targets={dashboardGoals} budget={draftBudget} period={overviewPeriod}
         storeName={activeStoreName} selectedDay={day} onDay={setDay} stock={predictedStock.length ? predictedStock : availableStock}
         expectedStock={predictedStock.length > 0} actual={receiptTotal === '' ? null : actualTotal} checkedCount={checked.length}
-        pending={pending} weekStatus={weekStatus} actions={<>
+        pending={pending} weekStatus={weekStatus} history={history} historyError={historyError}
+        retryHistory={() => setHistoryVersion(version => version + 1)} actions={<>
           {result?.plan_id && days.length === 7 && !currentWeek && week !== undefined &&
             <button type="button" className="dashboard-secondary" disabled={dirty || pending || saving || swapPending || weekBusy || shelfEdits.length > 0}
               onClick={startWeek}>{week?.active ? 'Обновить неделю' : 'Начать неделю'}</button>}
@@ -821,8 +839,14 @@ export function Planner({ account }: { account?: ReactNode }) {
         </div>
       </form>
     </Modal>}
-    {stockReview && <Modal title="Что осталось после недели" onClose={() => { if (!weekBusy) setStockReview(null); }}>
+    {stockReview && <Modal title="Завершить неделю" onClose={() => { if (!weekBusy) setStockReview(null); }}>
       <form onSubmit={finishWeek}>
+        <div className="week-receipt">
+          <label className="field-label" htmlFor="week-receipt">Фактически потрачено за неделю</label>
+          <div className="input-unit"><input id="week-receipt" type="number" min="0" max="100000000" step=".01" value={receiptTotal}
+            onChange={event => setReceiptTotal(event.target.value)} placeholder="Сумма по чекам" disabled={weekBusy} /><span>₽</span></div>
+          <p className="settings-note">Расчётная корзина — {money(plan?.total_kopecks ?? 0)}. Если оставить поле пустым, используем эту сумму в истории с пометкой «По расчёту».</p>
+        </div>
         <p className="dialog-subtitle">Подтверди, сколько продуктов у тебя осталось. Эти запасы войдут в расчёт следующей недели.</p>
         {stockFields(basket.filter(item => item.leftover > 0))}
         {basket.some(item => item.leftover === 0) && <details className="exclude shopping-summary">
@@ -831,7 +855,7 @@ export function Planner({ account }: { account?: ReactNode }) {
         </details>}
         {weekError && <p className="notice error" role="alert">{weekError}</p>}
         <div className="dialog-actions">
-          <button className="pill primary" disabled={weekBusy}>{weekBusy ? 'Сохраняем…' : 'Сохранить остатки'}</button>
+          <button className="pill primary" disabled={weekBusy}>{weekBusy ? 'Сохраняем…' : 'Завершить и сохранить'}</button>
           <button type="button" className="pill outline" disabled={weekBusy} onClick={() => setStockReview(null)}>Отмена</button>
         </div>
       </form>

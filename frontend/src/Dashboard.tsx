@@ -2,7 +2,7 @@ import { useState, type ReactNode } from 'react';
 import { ArrowDownRight, ArrowUpRight, Bookmark, CalendarDays, CircleDollarSign, CookingPot, LayoutGrid, Package, Plus, ShoppingBasket, Target, Utensils } from 'lucide-react';
 import { Brand } from './Story';
 import type { Day, Plan } from './Planner';
-import { format, money, mealNames, nutrientLabels, nutrientUnits, units } from './plannerMetrics';
+import { dateLabel, format, money, mealNames, nutrientLabels, nutrientUnits, units } from './plannerMetrics';
 import './dashboard.css';
 
 export type DashboardView = 'overview' | 'plan' | 'basket' | 'stock' | 'saved';
@@ -88,15 +88,72 @@ function BudgetCard({ cost, budget }: { cost: number | null; budget: number }) {
 
 export type StockEntry = { name: string; quantity: number; unit: string };
 
+export type CompletedWeek = {
+  id: string;
+  started_on: string;
+  finished_on: string;
+  budget_kopecks: number;
+  planned_kopecks: number;
+  receipt_kopecks: number | null;
+};
+
+function monthLabel(month: string) {
+  return new Date(`${month}-01T12:00:00`).toLocaleDateString('ru-RU', { month: 'long', year: 'numeric' });
+}
+
+function MonthlyHistory({ history, error, retry }: { history: CompletedWeek[] | undefined; error: string; retry: () => void }) {
+  const today = new Date();
+  const currentMonth = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}`;
+  const [month, setMonth] = useState(currentMonth);
+  const months = [...new Set([currentMonth, ...(history ?? []).map(week => week.finished_on.slice(0, 7))])].sort().reverse();
+  const weeks = (history ?? []).filter(week => week.finished_on.startsWith(month));
+  const budget = weeks.reduce((sum, week) => sum + week.budget_kopecks, 0);
+  const confirmed = weeks.filter(week => week.receipt_kopecks !== null);
+  const receiptSum = confirmed.reduce((sum, week) => sum + (week.receipt_kopecks ?? 0), 0);
+  const estimatedSum = weeks.filter(week => week.receipt_kopecks === null).reduce((sum, week) => sum + week.planned_kopecks, 0);
+  const spent = receiptSum + estimatedSum;
+  const savings = budget - spent;
+  const hasEstimates = confirmed.length < weeks.length;
+  return <section className="dashboard-panel monthly-history" aria-labelledby="monthly-history-title" aria-busy={!history && !error}>
+    <div className="dashboard-panel-head">
+      <div><h2 id="monthly-history-title">Расходы за месяц</h2><p>Завершённые недели по дате закрытия</p></div>
+      <select className="history-month" aria-label="Месяц отчёта" value={month} onChange={event => setMonth(event.target.value)}>
+        {months.map(value => <option value={value} key={value}>{monthLabel(value)}</option>)}
+      </select>
+    </div>
+    {error ? <p className="dashboard-empty-copy" role="alert">{error} <button type="button" className="text-button" onClick={retry}>Повторить</button></p>
+      : !history ? <p className="dashboard-empty-copy" role="status">Загружаем историю…</p> : <>
+        <div className="history-totals">
+          <div><span>Бюджет</span><strong>{money(budget)}</strong><small>Завершено недель: {weeks.length}</small></div>
+          <div><span>{hasEstimates ? 'Расходы с учётом расчётов' : 'Потрачено'}</span><strong>{money(spent)}</strong><small>{hasEstimates ? `По чекам ${money(receiptSum)} · по расчёту ${money(estimatedSum)}` : 'По чекам'}</small></div>
+          <div className={savings < 0 ? 'history-overspent' : 'history-saved'}><span>{savings < 0 ? 'Перерасход' : 'Экономия'}</span><strong>{money(Math.abs(savings))}</strong><small>{hasEstimates ? 'Оценка относительно бюджета' : 'Относительно бюджета'}</small></div>
+        </div>
+        {weeks.length ? <div className="history-table-wrap"><table className="history-table">
+          <thead><tr><th scope="col">Неделя</th><th scope="col">Бюджет</th><th scope="col">Расходы</th><th scope="col">Экономия</th></tr></thead>
+          <tbody>{weeks.map(week => {
+            const cost = week.receipt_kopecks ?? week.planned_kopecks;
+            const saved = week.budget_kopecks - cost;
+            return <tr key={week.id}>
+              <th scope="row"><span>{dateLabel(week.started_on)} – {dateLabel(week.finished_on)}</span><small>{week.receipt_kopecks === null ? 'По расчёту' : 'По чеку'}</small></th>
+              <td>{money(week.budget_kopecks)}</td><td>{money(cost)}</td>
+              <td className={saved < 0 ? 'history-overspent' : 'history-saved'}>{saved < 0 ? '−' : '+'}{money(Math.abs(saved))}</td>
+            </tr>;
+          })}</tbody>
+        </table></div> : <p className="dashboard-empty-copy history-empty">Здесь появится история расходов после завершения первой недели в этом месяце.</p>}
+      </>}
+  </section>;
+}
+
 export function StockTable({ entries, compact = false }: { entries: StockEntry[]; compact?: boolean }) {
   const visible = compact ? entries.slice(0, 5) : entries;
   return visible.length ? <div className="dashboard-stock-table">{visible.map(entry => <div key={entry.name}><span>{entry.name}</span><b>{format(entry.quantity)} {units[entry.unit] ?? entry.unit}</b></div>)}</div>
     : <p className="dashboard-empty-copy">Запасы пока отсутствуют.</p>;
 }
 
-export function DashboardOverview({ plan, days, targets, budget, period, storeName, selectedDay, onDay, stock, expectedStock, actual, checkedCount, pending, weekStatus, actions }: {
+export function DashboardOverview({ plan, days, targets, budget, period, storeName, selectedDay, onDay, stock, expectedStock, actual, checkedCount, pending, weekStatus, actions, history, historyError, retryHistory }: {
   plan?: Plan; days: Day[]; targets: number[]; budget: number; period: 1 | 7; storeName: string;
   selectedDay: number; onDay: (day: number) => void; stock: StockEntry[]; expectedStock: boolean; actual: number | null; checkedCount: number; pending: boolean; weekStatus: ReactNode; actions: ReactNode;
+  history: CompletedWeek[] | undefined; historyError: string; retryHistory: () => void;
 }) {
   const hasPlan = Boolean(plan?.basket && days.length);
   const total = hasPlan ? plan?.total_kopecks ?? 0 : null;
@@ -120,6 +177,7 @@ export function DashboardOverview({ plan, days, targets, budget, period, storeNa
       <Metric label="Калории в день" value={average ? `${format(average[0], 0)} ккал` : '—'} note={Number.isFinite(targets[0]) && targets[0] > 0 ? `Цель ${format(targets[0], 0)} ккал` : 'Укажи цель'} icon={Target} />
       <Metric label="Белок в день" value={average ? `${format(average[1])} г` : '—'} note={Number.isFinite(targets[1]) && targets[1] > 0 ? `Цель ${format(targets[1])} г` : 'Укажи цель'} icon={Utensils} />
     </div>
+    <MonthlyHistory history={history} error={historyError} retry={retryHistory} />
     <div className="dashboard-chart-row"><NutritionChart days={days} targets={targets} period={period} selectedDay={selectedDay} onDay={onDay} /><BudgetCard cost={total} budget={limit} /></div>
     <div className="dashboard-detail-row">
       <section className="dashboard-panel dashboard-meals">

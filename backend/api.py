@@ -83,6 +83,7 @@ class ActiveWeekRequest(BaseModel):
 class FinishWeekRequest(BaseModel):
     revision: str
     pantry: dict[str, Decimal] = Field(default_factory=dict, max_length=200)
+    receipt_total: Decimal | None = Field(default=None, ge=0, le=100_000_000, decimal_places=2)
 
 
 def remember(plan, owner):
@@ -195,6 +196,11 @@ def current_week(owner: str = Depends(require_user)):
     return week_progress(saved.week(owner))
 
 
+@app.get('/api/week/history')
+def week_history(owner: str = Depends(require_user)):
+    return saved.week_history(owner)
+
+
 @app.get('/api/week/plan')
 def open_week(owner: str = Depends(require_user)):
     week = saved.week(owner)
@@ -237,7 +243,9 @@ def finish_week(request: FinishWeekRequest, owner: str = Depends(require_user)):
     previous = PlanRequest.model_validate({**plan['inputs'], 'pantry': pantry})
     revision = uuid4().hex
     next_inputs = previous.model_dump(mode='json')
-    if not saved.finish_week(owner, request.revision, revision, next_inputs):
+    receipt = int(request.receipt_total * 100) if request.receipt_total is not None else None
+    if not saved.finish_week(owner, request.revision, revision, next_inputs, date.today().isoformat(),
+                             int(previous.budget * 100), plan['total_kopecks'], receipt):
         raise HTTPException(409, 'Текущая неделя уже изменилась. Открой её заново.')
     return dict(revision=revision, started_on=None, active=False, next_inputs=next_inputs)
 
