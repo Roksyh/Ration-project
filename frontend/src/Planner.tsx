@@ -34,8 +34,8 @@ const base = import.meta.env.BASE_URL;
 const demoMode = import.meta.env.MODE === 'pages';
 const previewTitles = { meal: 'Замена блюда', shopping: 'Пересчёт покупок', economy: 'Сравнение рационов' };
 const modes = {
-  fitness: { label: 'Фитнес', description: 'Приоритет — точнее попасть в цели по КБЖУ.' },
-  economy: { label: 'Эконом', description: 'Приоритет — снизить чек за упаковки в пределах заданных КБЖУ.' },
+  fitness: { label: 'Фитнес', description: 'Точнее подбираем КБЖУ. Если бюджет позволяет, пробуем другие марки и товары.' },
+  economy: { label: 'Эконом', description: 'Подбираем блюда и упаковки с самым низким общим чеком в рамках КБЖУ.' },
   quick: { label: 'Быстро', description: 'Приоритет — сократить время приготовления с учётом КБЖУ.' },
 };
 const pantryKey = 'rationopt-pantry';
@@ -802,6 +802,7 @@ export function Planner({ account }: { account?: ReactNode }) {
               <div className="basket-table">{toBuy.map(item => {
                 const purchased = checked.includes(item.name);
                 const missing = shelfEdits.some(edit => edit.name === item.name && edit.price_kopecks === null);
+                const magnitSearch = plan.store?.[0] === 'magnit';
                 return <div className={`basket-row ${purchased ? 'checked' : ''}`} key={item.name}>
                   <input type="checkbox" aria-label={`Отметить покупку: ${item.name}`} checked={purchased} disabled={missing} onChange={event => {
                     const checkedNow = event.target.checked;
@@ -811,13 +812,10 @@ export function Planner({ account }: { account?: ReactNode }) {
                     {!plan.store && <strong>{item.name}</strong>}
                     {item.packs.map(pack => {
                       const edit = shelfEdits.find(change => change.name === item.name && change.size === pack.size && change.url === pack.url);
-                      const magnitSearch = plan.store?.[0] === 'magnit' && pack.title;
-                      const productLink = magnitSearch
-                        ? `https://magnit.ru/search?term=${encodeURIComponent(magnitSearch)}`
-                        : pack.url;
                       return <div key={pack.size}>
-                        {pack.title && <strong>{productLink ? <a className="product-source" href={productLink} target="_blank" rel="noreferrer"
-                          aria-label={magnitSearch ? `Найти в Магните: ${pack.title}` : undefined}>{pack.title} ↗</a> : pack.title}</strong>}
+                        {pack.title && <strong>{!magnitSearch && pack.url
+                          ? <a className="product-source" href={pack.url} target="_blank" rel="noreferrer">{pack.title} ↗</a>
+                          : pack.title}</strong>}
                         <span>{pack.count} × {format(pack.size)} {units[item.unit]} · {money(pack.price_kopecks)} за упаковку
                           {plan.shopping?.edits.some(correction => correction.name === item.name && correction.size === pack.size &&
                             (correction.url == null || correction.url === pack.url)) && ' · цена с полки'}</span>
@@ -829,6 +827,9 @@ export function Planner({ account }: { account?: ReactNode }) {
                         }}>Цена или наличие</button>}
                       </div>;
                     })}
+                    {magnitSearch && <a className="text-button shelf-action"
+                      href={`https://magnit.ru/search?term=${encodeURIComponent(item.name)}`} target="_blank" rel="noreferrer"
+                      aria-label={`Сравнить варианты в Магните: ${item.name}`}>Сравнить в Магните ↗</a>}
                     {Boolean(item.from_home) && <span>Из домашних запасов {format(item.from_home ?? 0)} {units[item.unit]}</span>}
                     <span>Останется {format(item.leftover)} {units[item.unit]}</span>
                   </div>
@@ -856,8 +857,7 @@ export function Planner({ account }: { account?: ReactNode }) {
                 <p className="settings-note">Добавим ожидаемые остатки после этого меню. Количество можно уточнить перед расчётом.</p>
               </div>}
             </div>}
-            <p className="result-footnote">{onlinePlan ? `Цены онлайн-каталога на ${dateLabel(plan.as_of)}. По адресу цена и наличие могут отличаться.` : plan.store ? `Цены на ${dateLabel(plan.as_of)} · ${plan.store[1]}, ${plan.store[2]}.` : `Справочные цены на ${dateLabel(plan.as_of)}.`}
-              {tab === 'basket' && plan.store?.[0] === 'magnit' && ' Название товара открывает поиск в каталоге «Магнита».'}</p>
+            <p className="result-footnote">{onlinePlan ? `Цены онлайн-каталога на ${dateLabel(plan.as_of)}. По адресу цена и наличие могут отличаться.` : plan.store ? `Цены на ${dateLabel(plan.as_of)} · ${plan.store[1]}, ${plan.store[2]}.` : `Справочные цены на ${dateLabel(plan.as_of)}.`}</p>
           </>}
         </div>
       </div>

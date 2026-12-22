@@ -10,7 +10,7 @@ from time import monotonic
 
 from ortools.sat.python import cp_model as cp
 
-from .basket import basket
+from .basket import basket, vary_purchases
 from .catalog import load_packs
 from .cook_times import COOK_MINUTES
 from .shopping import Shopping
@@ -101,7 +101,7 @@ def _plan(db,budget_kopecks,targets,tolerance,excluded,as_of,store,seconds,perio
     bounds = [(g-g*t//10000,g+g*t//10000) for g,t in zip(goal,tol)]
     as_of = as_of or date.today()
     shopping = shopping or Shopping()
-    packs = shopping.offers(load_packs(db, as_of, store))
+    packs = shopping.offers(load_packs(db, as_of, store), keep_alternatives=bool(store and mode == 'fitness'))
     stock = Counter(shopping.pantry) + shopping.bought
     excluded = set(excluded)
     groups, units, missing = _variants(db, excluded, packs, stock,
@@ -153,9 +153,9 @@ def _plan(db,budget_kopecks,targets,tolerance,excluded,as_of,store,seconds,perio
         demand = sum(flag*v[3][name] for flag,v in choices if name in v[3])
         maximum = sum(max(v[3].get(name,0) for v in group) for group in groups.values())
         supply = []
-        for pack in packs.get(name, ()):
+        for index, pack in enumerate(packs.get(name, ())):
             size = 2*pack.size
-            count = model.new_int_var(0,(maximum+size-1)//size,f'{name}_{size}')
+            count = model.new_int_var(0,(maximum+size-1)//size,f'{name}_{size}_{index}')
             supply.append(size*count)
             costs.append(pack.price*count)
         model.add(sum(supply)+stock[name]>=demand)
@@ -252,9 +252,9 @@ def _week(groups, goal, bounds, packs, units, info, budget, deadline, cap,variet
     for name,terms in demand.items():
         limit = 7*max(q for q,_ in terms)
         supply = []
-        for p in packs.get(name, ()):
+        for index, p in enumerate(packs.get(name, ())):
             size = 2*p.size
-            num = model.new_int_var(0,(limit+size-1)//size,f'{name}_{size}')
+            num = model.new_int_var(0,(limit+size-1)//size,f'{name}_{size}_{index}')
             supply.append(size*num)
             costs.append(p.price*num)
         model.add(sum(supply)+stock[name]>=sum(q*t for q,t in terms))
@@ -422,11 +422,15 @@ def _report(days,packs,units,bounds,budget_kopecks,info,status,model_bill,shoppi
         for variant in day:
             demand.update(variant[3])
     needs = {name: qty-stock[name] for name,qty in demand.items() if qty>stock[name]}
-    lines = basket(needs.items(), {n:[replace(p, size=p.size * 2) for p in packs[n]] for n in needs})
-    purchases = {line.product: line for line in lines}
+    catalog = {name: [replace(p, size=p.size * 2) for p in packs[name]] for name in needs}
+    lines = basket(needs.items(), catalog)
     bill = shopping.paid + sum(line.cost for line in lines)
     if bill>budget_kopecks or (status==cp.OPTIMAL and bill!=model_bill):
         raise RuntimeError('Ошибка проверки корзины')
+    if info['store'] and info['mode'] == 'fitness':
+        lines = vary_purchases(lines, catalog, budget_kopecks - bill, {edit['name'] for edit in shopping.edits})
+        bill = shopping.paid + sum(line.cost for line in lines)
+    purchases = {line.product: line for line in lines}
     details = [_describe(day,bounds) for day in days]
     info = dict(info, **(details[0] if len(days)==1 else {'days':details}))
     rows = []

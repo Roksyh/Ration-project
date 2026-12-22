@@ -4,6 +4,7 @@ from datetime import date
 
 from catalog import connect, shopping_list
 from backend.catalog import load_packs
+from backend.day import plan_day
 from backend.retail import import_offers
 from backend.shopping import Shopping
 
@@ -112,3 +113,16 @@ class CatalogTests(unittest.TestCase):
                                     [], [correction])
         alternate, = revised.offers(catalog)["Хлопья"]
         self.assertEqual((alternate.title, alternate.price), ("Марка А", 50000))
+
+        self.db.execute("DELETE FROM recipe_meals WHERE recipe_id=2")
+        self.db.executemany("INSERT INTO recipe_meals VALUES(1,?)", [("lunch",), ("dinner",)])
+        options = dict(as_of=as_of, store=store, targets=(825, 36, 21, 123), tolerance=(0, 0, 0, 0))
+        for mode, budget, expected_price in [
+                ("economy", 70000, 45000), ("fitness", 60000, 45000), ("fitness", 65000, 50000)]:
+            with self.subTest(mode=mode, budget=budget):
+                result = plan_day(self.db, budget, mode=mode, **options)
+                self.assertIn("basket", result)
+                line = next(row for row in result["basket"] if row["name"] == "Хлопья")
+                self.assertEqual(line["packs"][0]["price_kopecks"], expected_price)
+                self.assertEqual(line["required"], 150)
+                self.assertLessEqual(result["total_kopecks"], budget)

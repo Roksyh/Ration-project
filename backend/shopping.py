@@ -29,19 +29,22 @@ class Shopping:
     def paid(self):
         return sum(item['cost_kopecks'] for item in self.purchased)
 
-    def offers(self, catalog):
+    def offers(self, catalog, *, keep_alternatives=False):
         edits = {_pack_key(e['name'], e): e['price_kopecks'] for e in self.edits}
         offers = {}
         for name, packs in catalog.items():
-            cheapest_by_size = {}
+            available = []
             for pack in packs:
                 price = edits.get((name, pack.size, pack.url), edits.get((name, pack.size, None), pack.price))
-                if price is None:
-                    continue
-                current = cheapest_by_size.get(pack.size)
-                if current is None or price < current.price:
-                    cheapest_by_size[pack.size] = replace(pack, price=price)
-            offers[name] = list(cheapest_by_size.values())
+                if price is not None:
+                    available.append(replace(pack, price=price))
+            if keep_alternatives:
+                offers[name] = available
+            else:
+                cheapest_by_size = {}
+                for pack in sorted(available, key=lambda pack: pack.price):
+                    cheapest_by_size.setdefault(pack.size, pack)
+                offers[name] = list(cheapest_by_size.values())
         return offers
 
     def revise(self, basket, checked, corrections):

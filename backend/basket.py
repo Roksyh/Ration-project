@@ -1,6 +1,6 @@
 """Quantities use one integer unit per product. All prices are in kopecks."""
 from collections import Counter
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Iterable, Mapping, Sequence
 
 
@@ -64,3 +64,33 @@ def basket(ingredients: Iterable[tuple[str, int]],
             raise ValueError(f"Нет данных о фасовке и цене для продукта {product}")
         totals[product] += amount
     return [Purchase(key, qty, _choose(qty, catalog[key])) for key, qty in totals.items()]
+
+
+def vary_purchases(purchases: list[Purchase], catalog: Mapping[str, Sequence[Pack]],
+                   spare: int, corrected: set[str]) -> list[Purchase]:
+    """Offer one affordable substitute per ingredient, keeping quantities unchanged."""
+    candidates = []
+    for line_index, line in enumerate(purchases):
+        if line.product in corrected:
+            continue
+        replacements = []
+        for pack_index, (pack, count) in enumerate(line.packs):
+            for other in catalog[line.product]:
+                if (other.size == pack.size and other.url and pack.url
+                        and other.url != pack.url and other.title != pack.title
+                        and other.price >= pack.price):
+                    replacements.append(((other.price - pack.price) * count, pack_index, other))
+        if replacements:
+            extra, pack_index, alternative = min(replacements, key=lambda row: (row[0], row[1]))
+            candidates.append((extra, line_index, pack_index, alternative))
+
+    updated = list(purchases)
+    for extra, line_index, pack_index, alternative in sorted(candidates, key=lambda row: row[0]):
+        if extra > spare:
+            break
+        line = updated[line_index]
+        packs = list(line.packs)
+        packs[pack_index] = alternative, packs[pack_index][1]
+        updated[line_index] = replace(line, packs=tuple(packs))
+        spare -= extra
+    return updated
