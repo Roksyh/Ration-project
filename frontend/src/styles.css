@@ -428,3 +428,11 @@ input[type=checkbox] { accent-color: var(--forest); width: 17px; height: 17px; m
 .calculate .arrow { flex-shrink: 0; }
 .product-source { display: block; color: var(--ink); font-weight: 700; text-decoration: underline; text-underline-offset: 2px; }
 .store-switch { margin-top: 12px; font-size: 13px; }
+
+.pantry-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(84px, .7fr) auto; align-items: center; gap: 8px; margin-top: 9px; font-size: 12px; }
+.pantry-row .input-unit input { padding: 8px; font-size: 13px; }
+.shelf-action { align-self: flex-start; margin: 3px 0; font-size: 12px; color: var(--forest); }
+.shelf-action:disabled { opacity: .5; }
+.shopping-summary p { line-height: 1.55; }
+.carry-stock { padding-top: 14px; margin-top: 15px; border-top: 1px solid #e1dbcc; font-size: 13px; }
+.carry-stock p { margin-top: 5px; }

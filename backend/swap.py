@@ -1,7 +1,9 @@
 """Non-mutating preview of a replacement in an existing weekly plan."""
+from collections import Counter
 from datetime import date
 from decimal import Decimal
 from .day import MEALS, _plan
+from .shopping import Shopping
 
 
 def propose_swap(db, plan, day, meal, *, seconds=10):
@@ -27,19 +29,31 @@ def propose_swap(db, plan, day, meal, *, seconds=10):
         settings = plan['settings']
     new = _plan(db, **settings, as_of=date.fromisoformat(plan['as_of']),
                 store=plan['store'], seconds=seconds, period=len(days), max_repeat=plan.get('max_repeat'),
-                variety=plan.get('variety', False), swap=(original, day-1, MEALS.index(meal)))
+                variety=plan.get('variety', False), swap=(original, day-1, MEALS.index(meal)),
+                mode=plan.get('mode', 'fitness'), max_cook_minutes=plan.get('inputs', {}).get('max_cook_minutes', 50),
+                shopping=Shopping.from_plan(plan))
     if single and 'meals' not in new:
         return dict(status='no_swap') if new['status'] != 'timeout' else new
     if not single and 'days' not in new:
         return new
+    return describe_change(plan, new)
+
+
+def describe_change(plan, new):
     changes = []
-    for i,(before,after) in enumerate(zip(days, [new] if single else new['days']),1):
+    nutrition_changes = []
+    for i,(before,after) in enumerate(zip(plan.get('days', [plan]), new.get('days', [new])),1):
+        if before['nutrients'] != after['nutrients']:
+            nutrition_changes.append(dict(day=i,before=before['nutrients'],after=after['nutrients']))
         for a,b in zip(before['meals'],after['meals']):
             if (a['recipe_id'],a['portions']) != (b['recipe_id'],b['portions']):
                 changes.append(dict(day=i, meal=a['meal'], before=a.copy(), after=b.copy()))
     def packages(p):
-        return {(line['name'],line['unit'],pack['size']):pack['count']
-                for line in p['basket'] for pack in line['packs']}
+        packs = Counter()
+        for line in p['basket'] + p.get('shopping', {}).get('purchased', []):
+            for pack in line['packs']:
+                packs[line['name'],line['unit'],pack['size']] += pack['count']
+        return packs
     old_packs,new_packs = packages(plan),packages(new)
     diff = []
     for key in sorted(old_packs.keys() | new_packs.keys()):
@@ -47,5 +61,6 @@ def propose_swap(db, plan, day, meal, *, seconds=10):
         if delta:
             diff.append(dict(name=key[0],unit=key[1],size=key[2],delta=delta))
     return dict(status=new['status'], proposed=new, changes=changes, package_changes=diff,
+                nutrition_changes=nutrition_changes,
                 old_kopecks=plan['total_kopecks'], new_kopecks=new['total_kopecks'],
                 delta_kopecks=new['total_kopecks']-plan['total_kopecks'])

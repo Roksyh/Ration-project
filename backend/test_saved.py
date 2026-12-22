@@ -77,7 +77,7 @@ class SavedMenus(unittest.TestCase):
                                         url='https://magnit.ru/catalog', price_rub=str(cost / 100))
                                    for name, size, cost in rows))
             with patch('backend.api.DATABASE', catalog), patch('backend.saved.DATABASE', Path(folder) / 'test.db'):
-                result = client.post('/api/plan', json={'budget': 5000, 'store': store}).json()
+                result = client.post('/api/plan', json={'budget': 6000, 'store': store}).json()
                 self.assertEqual(result['plan']['inputs']['store'], store)
                 key = result['plan_id']
                 self.assertTrue(key, result['plan']['status'])
@@ -86,3 +86,33 @@ class SavedMenus(unittest.TestCase):
                 self.assertEqual(restored, result['plan'])
                 self.assertTrue(all(pack['title'].startswith('Тестовый SKU:')
                                     for line in restored['basket'] for pack in line['packs']))
+
+                original = result['plan']
+                bought, edited = original['basket'][:2]
+                pack = edited['packs'][0]
+                request = {'plan_id': key, 'checked': [bought['name']], 'edits': [
+                    {'name': edited['name'], 'size': pack['size'], 'price_kopecks': pack['price_kopecks'] + 100}]}
+                preview = client.post('/api/shopping', json=request)
+                self.assertEqual(preview.status_code, 200)
+                proposed = preview.json()['proposed']
+                self.assertEqual(proposed['shopping']['purchased'], [bought])
+                self.assertEqual(proposed['paid_kopecks'], bought['cost_kopecks'])
+                self.assertEqual(proposed['total_kopecks'],
+                                 bought['cost_kopecks'] + sum(row['cost_kopecks'] for row in proposed['basket']))
+                self.assertEqual(client.get('/api/saved/' + key).json()['plan'], original)
+
+                request['edits'][0]['price_kopecks'] = None
+                unavailable = client.post('/api/shopping', json=request).json()
+                self.assertIn('proposed', unavailable, unavailable)
+                self.assertFalse(any(row['name'] == edited['name'] and p['size'] == pack['size']
+                                     for row in unavailable['proposed']['basket'] for p in row['packs']))
+
+                leftovers = {row['name']: row['leftover'] for row in proposed['basket'] if row['leftover'] > 0}
+                following = client.post('/api/plan', json={'budget': 5000, 'store': store, 'pantry': leftovers,
+                                                          'mode': 'quick', 'max_cook_minutes': 50, 'max_repeat': 4}).json()['plan']
+                self.assertIn('days', following, following)
+                self.assertTrue(all(meal['cook_minutes'] <= 50 for day in following['days'] for meal in day['meals']))
+                self.assertTrue(any(row['from_home'] > 0 for row in following['basket']))
+                for row in following['basket']:
+                    supplied = leftovers.get(row['name'], 0) + sum(p['size'] * p['count'] for p in row['packs'])
+                    self.assertEqual(row['leftover'], supplied - row['required'])

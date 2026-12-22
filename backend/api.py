@@ -19,8 +19,9 @@ from pydantic import BaseModel, Field
 from .catalog import connect
 from .day import plan_day, plan_week
 from .retail import STORES, attach_products, snapshots
+from .shopping import Shopping
 from .store_feed import refresh
-from .swap import propose_swap
+from .swap import describe_change, propose_swap
 from . import saved
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -48,6 +49,21 @@ class PlanRequest(BaseModel, validate_default=True):
     max_repeat: int = Field(default=3, ge=1, le=7)
     variety: bool = True
     store: StoreRequest | None = None
+    mode: Literal['fitness', 'economy', 'quick'] = 'fitness'
+    max_cook_minutes: int = Field(default=50, ge=10, le=120)
+    pantry: dict[str, Decimal] = Field(default_factory=dict, max_length=200)
+
+
+class ShelfEdit(BaseModel):
+    name: str
+    size: int = Field(gt=0)
+    price_kopecks: int | None = Field(gt=0, le=100_000_000)
+
+
+class ShoppingRequest(BaseModel):
+    plan_id: str
+    checked: list[str] = Field(default_factory=list, max_length=200)
+    edits: list[ShelfEdit] = Field(default_factory=list, min_length=1, max_length=200)
 
 
 class SwapRequest(BaseModel):
@@ -133,8 +149,6 @@ def cached_plan(owner, key, request):
 def calculate(request: PlanRequest, owner: str = Depends(plan_owner)):
     with closing(connect(DATABASE)) as db:
         try:
-            planner = plan_week if request.period == 7 else plan_day
-            weekly = dict(max_repeat=request.max_repeat, variety=request.variety) if request.period == 7 else {}
             store = None
             as_of = snapshot_date(db)
             if request.store:
@@ -154,14 +168,49 @@ def calculate(request: PlanRequest, owner: str = Depends(plan_owner)):
                     raise HTTPException(status_code=422, detail='Для этого магазина пока нет подтверждённых цен с названиями товаров.')
                 store = (match['retailer'], match['city'], match['branch'])
                 as_of = date.fromisoformat(match['checked_on'])
-            db.execute('BEGIN')
-            result = planner(db, int(request.budget * 100), request.targets, request.tolerance,
-                             excluded=request.excluded, as_of=as_of, store=store, **weekly)
-            attach_products(db, result)
+            pantry = {}
+            for name, amount in request.pantry.items():
+                half = amount * 2
+                if not 0 <= amount <= 100_000 or half != int(half):
+                    raise ValueError('Укажите запас от 0 до 100 000 с шагом 0,5.')
+                if half:
+                    pantry[name] = int(half)
+            result = run_plan(db, request, as_of, store, Shopping(pantry=pantry))
         except (ValueError, ArithmeticError) as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
     result['inputs'] = request.model_dump(mode='json')
     return dict(plan=result, plan_id=remember(result, owner))
+
+
+def run_plan(db, request, as_of, store, shopping):
+    planner = plan_week if request.period == 7 else plan_day
+    weekly = dict(max_repeat=request.max_repeat, variety=request.variety) if request.period == 7 else {}
+    db.execute('BEGIN')
+    result = planner(db, int(request.budget * 100), request.targets, request.tolerance,
+                     excluded=request.excluded, as_of=as_of, store=store,
+                     mode=request.mode, max_cook_minutes=request.max_cook_minutes, shopping=shopping, **weekly)
+    return attach_products(db, result)
+
+
+@app.post('/api/shopping')
+def replan_shopping(request: ShoppingRequest, http: Request, owner: str = Depends(plan_owner)):
+    plan = cached_plan(owner, request.plan_id, http)
+    if plan is None:
+        raise HTTPException(404, 'Срок действия плана истёк. Рассчитай меню заново.')
+    if not plan.get('store'):
+        raise HTTPException(422, 'Пересчёт покупок доступен для плана с выбранным магазином.')
+    with closing(connect(DATABASE)) as db:
+        try:
+            shopping = Shopping.from_plan(plan).revise(plan['basket'], request.checked,
+                                                       [edit.model_dump() for edit in request.edits])
+            revised = run_plan(db, PlanRequest.model_validate(plan['inputs']),
+                               date.fromisoformat(plan['as_of']), plan['store'], shopping)
+        except (ValueError, ArithmeticError) as exc:
+            raise HTTPException(422, str(exc)) from exc
+    if 'basket' not in revised:
+        return dict(revised, plan_id=None)
+    revised['inputs'] = plan['inputs']
+    return dict(**describe_change(plan, revised), plan_id=remember(revised, owner))
 
 
 @app.post('/api/swap')
