@@ -811,8 +811,13 @@ export function Planner({ account }: { account?: ReactNode }) {
                     {!plan.store && <strong>{item.name}</strong>}
                     {item.packs.map(pack => {
                       const edit = shelfEdits.find(change => change.name === item.name && change.size === pack.size && change.url === pack.url);
+                      const magnitSearch = plan.store?.[0] === 'magnit' && pack.title;
+                      const productLink = magnitSearch
+                        ? `https://magnit.ru/search?term=${encodeURIComponent(magnitSearch)}`
+                        : pack.url;
                       return <div key={pack.size}>
-                        {pack.title && <strong>{pack.url ? <a className="product-source" href={pack.url} target="_blank" rel="noreferrer">{pack.title} ↗</a> : pack.title}</strong>}
+                        {pack.title && <strong>{productLink ? <a className="product-source" href={productLink} target="_blank" rel="noreferrer"
+                          aria-label={magnitSearch ? `Найти в Магните: ${pack.title}` : undefined}>{pack.title} ↗</a> : pack.title}</strong>}
                         <span>{pack.count} × {format(pack.size)} {units[item.unit]} · {money(pack.price_kopecks)} за упаковку
                           {plan.shopping?.edits.some(correction => correction.name === item.name && correction.size === pack.size &&
                             (correction.url == null || correction.url === pack.url)) && ' · цена с полки'}</span>
@@ -851,7 +856,8 @@ export function Planner({ account }: { account?: ReactNode }) {
                 <p className="settings-note">Добавим ожидаемые остатки после этого меню. Количество можно уточнить перед расчётом.</p>
               </div>}
             </div>}
-            <p className="result-footnote">{onlinePlan ? `Цены онлайн-каталога на ${dateLabel(plan.as_of)}. По адресу цена и наличие могут отличаться.` : plan.store ? `Цены на ${dateLabel(plan.as_of)} · ${plan.store[1]}, ${plan.store[2]}.` : `Справочные цены на ${dateLabel(plan.as_of)}.`}</p>
+            <p className="result-footnote">{onlinePlan ? `Цены онлайн-каталога на ${dateLabel(plan.as_of)}. По адресу цена и наличие могут отличаться.` : plan.store ? `Цены на ${dateLabel(plan.as_of)} · ${plan.store[1]}, ${plan.store[2]}.` : `Справочные цены на ${dateLabel(plan.as_of)}.`}
+              {tab === 'basket' && plan.store?.[0] === 'magnit' && ' Название товара открывает поиск в каталоге «Магнита».'}</p>
           </>}
         </div>
       </div>
