@@ -83,7 +83,7 @@ function BudgetCard({ cost, budget }: { cost: number | null; budget: number }) {
     <div className="budget-gauge" style={{ background: `conic-gradient(var(--dashboard-green) 0% ${fill}%, var(--dashboard-track) ${fill}% 100%)` }}>
       <div className="budget-gauge-center"><strong>{cost === null ? '—' : `${format(percentage, 0)}%`}</strong><span>от бюджета</span></div>
     </div>
-    <div className="dashboard-budget-values"><div><span>Корзина</span><strong>{cost === null ? '—' : money(cost)}</strong></div><div><span>Лимит</span><strong>{money(budget)}</strong></div></div>
+    <div className="dashboard-budget-values"><div><span>Корзина</span><strong>{cost === null ? '—' : money(cost)}</strong></div><div><span>Лимит</span><strong>{budget > 0 ? money(budget) : '—'}</strong></div></div>
     <a className="dashboard-card-link" href="#basket">Список покупок <ArrowUpRight size={15} aria-hidden="true" /></a>
   </section>;
 }
@@ -264,7 +264,7 @@ export function DashboardOverview({ plan, days, targets, budget, period, storeNa
     {weekStatus}
     <div className="dashboard-metrics">
       <Metric label="Стоимость корзины" value={total === null ? '—' : money(total)} note={actual === null ? 'Расчётная стоимость' : `По чеку ${money(actual)}`} icon={ShoppingBasket} accent />
-      <Metric label="Остаток бюджета" value={money(total === null ? limit : limit - total)} note={`Лимит ${money(limit)}`} icon={ArrowDownRight} />
+      <Metric label="Остаток бюджета" value={limit > 0 ? money(limit - (total ?? 0)) : '—'} note={limit > 0 ? `Лимит ${money(limit)}` : 'Укажи бюджет в рационе'} icon={ArrowDownRight} />
       <Metric label="Калории в день" value={average ? `${format(average[0], 0)} ккал` : '—'} note={Number.isFinite(targets[0]) && targets[0] > 0 ? `Цель ${format(targets[0], 0)} ккал` : 'Укажи цель'} icon={Target} />
       <Metric label="Белок в день" value={average ? `${format(average[1])} г` : '—'} note={Number.isFinite(targets[1]) && targets[1] > 0 ? `Цель ${format(targets[1])} г` : 'Укажи цель'} icon={Utensils} />
     </div>

@@ -1,4 +1,6 @@
 """Approximate total preparation time in minutes for the built-in recipes."""
+from .recipes import recipe_rows
+
 COOK_MINUTES = {
     'Овсяная каша с бананом и арахисом': 15,
     'Сырники с клубничным соусом': 25,
@@ -31,3 +33,4 @@ COOK_MINUTES = {
     'Паста с тунцом и помидорами': 25,
     'Чечевица с запеченными овощами и йогуртом': 45,
 }
+COOK_MINUTES.update({row['name']: row['cook_minutes'] for row in recipe_rows() if 'cook_minutes' in row})

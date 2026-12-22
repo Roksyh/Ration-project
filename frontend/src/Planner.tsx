@@ -15,7 +15,7 @@ type ShelfEdit = { name: string; size: number; price_kopecks: number | null };
 type Mode = 'fitness' | 'economy' | 'quick';
 type PreviewKind = 'meal' | 'shopping' | 'economy';
 export type Plan = Partial<Day> & { inputs?: Inputs; mode?: Mode; status: string; as_of: string; store?: [string, string, string] | null; days?: Day[]; basket?: BasketItem[]; total_kopecks?: number; remaining_kopecks?: number; minimum_kopecks?: number; shortage_kopecks?: number; missing_prices?: string[]; shopping?: { purchased: BasketItem[]; edits: ShelfEdit[] }; paid_kopecks?: number };
-type Catalog = { products: { id: number; name: string; unit: string }[]; recipes: { id: number; name: string; instructions: string }[]; as_of: string };
+type Catalog = { products: { id: number; name: string; unit: string }[]; recipes: { id: number; name: string; instructions: string; source_url?: string | null }[]; as_of: string };
 type Response = { plan: Plan; plan_id: string | null };
 type Saved = { id: string; title: string; created: string; period: number; total: number };
 type Inputs = { period: 1 | 7; budget: string; targets: string[]; tolerance: string[]; max_repeat: number; variety: boolean; excluded: number[]; mode?: Mode; max_cook_minutes?: number; pantry?: Record<string, string>; store?: Pick<Snapshot, 'retailer' | 'city' | 'branch'> | null };
@@ -62,6 +62,7 @@ function statusText(result: Plan | Swap) {
     nutrition_infeasible: 'В каталоге нет сочетания блюд в заданных диапазонах КБЖУ. Попробуйте изменить цели или допуски.',
     repeat_limit: 'Не получается составить неделю с таким лимитом повторов. Увеличьте лимит.',
     no_recipes: 'Для одного из приёмов пищи не осталось подходящих рецептов. Проверьте исключения.',
+    no_alternative: 'В этом бюджете и диапазонах КБЖУ другой состав меню не найден.',
     missing_prices: 'Для расчёта не хватает справочных цен на продукты.',
     timeout: 'Время поиска истекло. Попробуйте повторить расчёт.',
     budget_diagnosis_timeout: 'Меню в бюджете пока не найдено. Поиск минимальной стоимости не завершён.',
@@ -133,7 +134,7 @@ export function Planner({ account }: { account?: ReactNode }) {
   const [useOnline, setUseOnline] = useState(true);
   const [branch, setBranch] = useState('');
   const [period, setPeriod] = useState<1 | 7>(7);
-  const [budget, setBudget] = useState('5000');
+  const [budget, setBudget] = useState('');
   const [mode, setMode] = useState<Mode>('fitness');
   const [cookLimit, setCookLimit] = useState('50');
   const [pantry, setPantry] = useState<Record<string, string>>(readPantry);
@@ -361,6 +362,8 @@ export function Planner({ account }: { account?: ReactNode }) {
   const selectedStore = onlineMode ? onlineStore : locations.length === 1 ? locations[0] : locations.find(row => row.branch === branch);
   const markDirty = () => setDirty(true);
   const plan = result?.plan;
+  const canReroll = !demoMode && Boolean(result?.plan_id && plan?.inputs) &&
+    !dirty && !saving && !pending && !swapPending && !weekBusy && !shelfEdits.length;
   const onlinePlan = Boolean(plan?.store && isOnlineStore({ retailer: plan.store[0], city: plan.store[1], branch: plan.store[2] }));
   const days = menuDays(plan);
   const currentDay = days[day];
@@ -384,13 +387,18 @@ export function Planner({ account }: { account?: ReactNode }) {
   const dashboardGoals = (plan?.inputs?.targets ?? nextWeekInputs?.targets ?? targets).map(Number);
   const overviewPeriod = plan?.inputs?.period ?? nextWeekInputs?.period ?? period;
   const draftBudget = Math.max(0, Math.round(Number(nextWeekInputs?.budget ?? budget) * 100)) || 0;
+  const demoPlan = demo?.plans[period]?.plan;
+  const formBudget = demoMode ? (demoPlan ? ((demoPlan.total_kopecks ?? 0) + (demoPlan.remaining_kopecks ?? 0)) / 100 : '') : budget;
   const homeStock = Object.entries(pantry).filter(([name]) => catalog?.products.some(product => product.name === name));
   const previewTitle = previewTitles[previewKind];
   const actualTotal = Math.round(Number(receiptTotal) * 100);
   const receiptDelta = actualTotal - (plan?.total_kopecks ?? 0);
 
   function choosePeriod(value: 1 | 7) {
-    if (value !== period) { setPeriod(value); if (budget === (period === 7 ? '5000' : '1500')) setBudget(value === 7 ? '5000' : '1500'); markDirty(); }
+    if (value === period) return;
+    setPeriod(value);
+    setBudget('');
+    markDirty();
   }
 
   function submitPlan(event: FormEvent<HTMLFormElement>) {
@@ -414,23 +422,31 @@ export function Planner({ account }: { account?: ReactNode }) {
     setPreviewKind(kind); setSwap(null); setSwapError(''); setSwapOpen(true); setSwapPending(true);
   }
 
-  async function calculate(nextWeek?: Inputs) {
+  async function calculate(nextWeek?: Inputs, reroll = false) {
+    const previousPlanId = reroll || (!nextWeek && canReroll) ? result?.plan_id : undefined;
     planLoadVersion.current++;
     setPending(true); setError('');
     try {
       const store = selectedStore ? { retailer: selectedStore.retailer, city: selectedStore.city, branch: selectedStore.branch } : undefined;
-      const next = demoMode ? demo?.plans[period] : await api<Response>('/api/plan', nextWeek ?? {
+      const inputs = nextWeek ?? {
         period, budget, targets, tolerance: tolerances, max_repeat: Number(repeatLimit), variety, excluded, store,
         mode, max_cook_minutes: mode === 'quick' ? Number(cookLimit) : 50,
         pantry: Object.fromEntries(homeStock.filter(([, amount]) => Number(amount) > 0)),
+      };
+      const next = demoMode ? demo?.plans[period] : await api<Response>('/api/plan', {
+        ...inputs, previous_plan_id: previousPlanId,
       });
       if (!next) throw new Error('Готовый пример пока недоступен.');
-      if (!nextWeek && savedId && !next.plan_id) { setError(statusText(next.plan)); return; }
-      displayPlan(next); setModified(!nextWeek && Boolean(savedId));
+      if (!next.plan_id && (previousPlanId || (!nextWeek && savedId))) { setError(statusText(next.plan)); return; }
+      displayPlan(next); setModified((!nextWeek || reroll) && Boolean(savedId));
       if (signedIn && next.plan_id && view === 'plan') location.hash = 'overview';
       else requestAnimationFrame(() => resultRef.current?.scrollIntoView({ block: innerWidth < 850 ? 'start' : 'nearest' }));
     } catch (reason) { setError(reason instanceof Error ? reason.message : 'Не удалось рассчитать меню.'); }
     finally { setPending(false); }
+  }
+
+  function rerollPlan() {
+    if (canReroll && plan?.inputs) void calculate(plan.inputs, true);
   }
 
   async function requestSwap(meal: MealType) {
@@ -642,6 +658,8 @@ export function Planner({ account }: { account?: ReactNode }) {
         pending={pending} weekStatus={weekStatus} history={history} historyError={historyError}
         retryHistory={() => setHistoryVersion(version => version + 1)}
         tracker={currentWeek && week?.started_on ? <TrackerSummary days={days} completed={completedMeals} startedOn={week.started_on} /> : undefined} actions={<>
+          {result?.plan_id && plan?.inputs && <button type="button" className="dashboard-secondary" disabled={!canReroll}
+            onClick={rerollPlan}>{pending ? 'Подбираем меню…' : 'Другой вариант'}</button>}
           {result?.plan_id && days.length === 7 && !currentWeek && week !== undefined &&
             <button type="button" className="dashboard-secondary" disabled={dirty || pending || saving || swapPending || weekBusy || shelfEdits.length > 0}
               onClick={startWeek}>{week?.active ? 'Обновить неделю' : 'Начать неделю'}</button>}
@@ -677,8 +695,10 @@ export function Planner({ account }: { account?: ReactNode }) {
           {demoMode && catalogError && <p className="notice error">{catalogError} <button type="button" className="text-button" onClick={loadCatalog}>Повторить</button></p>}
           <fieldset disabled={saving || pending || swapPending || weekBusy}>
             <h3>Параметры</h3>
-            <label className="field-label" htmlFor="budget">Бюджет на весь период</label>
-            <div className="input-unit"><input id="budget" readOnly={demoMode} type="number" min=".01" max="100000000" step="0.01" required value={budget} onChange={e => { setBudget(e.target.value); markDirty(); }} /><span>₽</span></div>
+            <p className="field-label">Период</p>
+            <div className="segmented" role="group" aria-label="Период расчёта">{([1, 7] as const).map(value => <button key={value} type="button" aria-pressed={period === value} onClick={() => choosePeriod(value)}>{value === 1 ? '1 день' : '7 дней'}</button>)}</div>
+            <label className="field-label" htmlFor="budget">{demoMode ? 'Бюджет примера' : period === 1 ? 'Бюджет на день' : 'Бюджет на неделю'}</label>
+            <div className="input-unit"><input id="budget" readOnly={demoMode} type="number" min=".01" max="100000000" step="0.01" required value={formBudget} placeholder="Введи сумму" onChange={e => { setBudget(e.target.value); markDirty(); }} /><span>₽</span></div>
             {!demoMode && <div className="store-fields">
               <label className="field-label" htmlFor="retailer">Магазин</label>
               <select id="retailer" className="store-input" value={retailer} onChange={event => { setRetailer(event.target.value); setUseOnline(event.target.value === 'magnit'); setBranch(''); markDirty(); }}>
@@ -729,15 +749,13 @@ export function Planner({ account }: { account?: ReactNode }) {
             </>}
             <details className="advanced-settings" open={demoMode || undefined}>
               <summary>{demoMode ? 'Параметры примера' : 'Настройки рациона'}</summary>
-            <label className="field-label">Период</label>
-            <div className="segmented" aria-label="Период расчёта">{([1, 7] as const).map(value => <button key={value} type="button" aria-pressed={period === value} onClick={() => choosePeriod(value)}>{value === 1 ? '1 день' : '7 дней'}</button>)}</div>
             <div className="target-head"><h4>Дневные цели КБЖУ</h4><span>Допуск ±%</span></div>
             <div className="target-fields">{nutrientLabels.map((label, index) => <div key={label} className="target-field"><label htmlFor={`target-${index}`}>{label}</label><div className="input-unit"><input id={`target-${index}`} readOnly={demoMode} aria-label={`${label}, дневная цель`} type="number" min={index === 0 ? '.01' : '0'} max="100000" step=".01" required value={targets[index]} onChange={e => { setTargets(values => values.map((value, i) => i === index ? e.target.value : value)); markDirty(); }} /><span>{nutrientUnits[index]}</span></div><div className="input-unit tolerance"><input aria-label={`Допуск: ${label}`} readOnly={demoMode} type="number" min="0" max="100" step=".01" required value={tolerances[index]} onChange={e => { setTolerances(values => values.map((value, i) => i === index ? e.target.value : value)); markDirty(); }} /><span>%</span></div></div>)}</div>
             {period === 7 && <div className="weekly-settings"><label className="field-label" htmlFor="repeat">Максимум повторов блюда</label><select id="repeat" disabled={demoMode} value={repeatLimit} onChange={e => { setRepeat(e.target.value); markDirty(); }}>{[1, 2, 3, 4, 5, 6, 7].map(n => <option value={n} key={n}>{n} {n === 1 ? 'раз' : n < 5 ? 'раза' : 'раз'}</option>)}</select><label className="check-label"><input type="checkbox" disabled={demoMode} checked={variety} onChange={e => { setVariety(e.target.checked); markDirty(); }} /> Разнообразие обедов и ужинов</label></div>}
             {!demoMode && <details className="exclude"><summary>Исключить продукты <span>{excluded.length > 0 ? `${excluded.length} выбрано` : '+'}</span></summary>{catalogError ? <p>{catalogError} <button type="button" className="text-button" onClick={loadCatalog}>Повторить</button></p> : <><input className="search" type="search" placeholder="Поиск продуктов" value={query} onChange={e => setQuery(e.target.value)} /><div className="product-list">{products.map(product => <label key={product.id} className="check-label"><input type="checkbox" checked={excluded.includes(product.id)} onChange={e => { setExcluded(old => e.target.checked ? [...old, product.id] : old.filter(id => id !== product.id)); markDirty(); }} /> {product.name}</label>)}{products.length === 0 && <p>{catalog ? 'Ничего не найдено' : 'Загружаем каталог…'}</p>}</div></>}</details>}
             </details>
           </fieldset>
-          <button type="submit" className="pill primary calculate" disabled={saving || pending || swapPending || weekBusy || (demoMode ? !demo : !selectedStore)}>{pending ? 'Рассчитываем меню…' : demoMode ? 'Показать пример' : 'Составить рацион'} {pending ? <span className="spinner" /> : <Arrow />}</button>
+          <button type="submit" className="pill primary calculate" disabled={saving || pending || swapPending || weekBusy || (demoMode ? !demo : !selectedStore)}>{pending ? 'Рассчитываем меню…' : demoMode ? 'Показать пример' : canReroll ? 'Другой вариант' : 'Составить рацион'} {pending ? <span className="spinner" /> : <Arrow />}</button>
           {!demoMode && !onlineMode && !selectedStore && <button type="button" className="text-button store-switch" onClick={() => { setRetailer('magnit'); setUseOnline(true); setBranch(''); markDirty(); }}>Выбрать онлайн-каталог Магнита</button>}
           {demoMode && <p className="settings-note">Цены ориентировочные{catalog ? ` · ${dateLabel(catalog.as_of)}` : ''}.</p>}
         </form>}
@@ -859,7 +877,7 @@ export function Planner({ account }: { account?: ReactNode }) {
       </form>
     </Modal>}
     {!signedIn && <footer className="planner-footer"><Brand /><span>Планирование питания с учётом бюджета и КБЖУ.</span><a href={base}>На главную</a></footer>}
-    {recipe && <Modal title={recipe.name} onClose={() => setRecipe(null)}><p className="dialog-subtitle">{format(recipe.portions)} порц. · {mealNames[recipe.meal]}</p><NutrientRow values={recipe.nutrients} /><h4>Ингредиенты</h4><div className="ingredients">{Object.entries(recipe.ingredients).map(([name, qty]) => <div key={name}><span>{name}</span><b>{format(qty)} {units[catalog?.products.find(product => product.name === name)?.unit ?? ''] ?? ''}</b></div>)}</div><h4>Приготовление</h4><p className="instructions">{selectedRecipe?.instructions ?? 'Инструкция пока недоступна.'}</p></Modal>}
+    {recipe && <Modal title={recipe.name} onClose={() => setRecipe(null)}><p className="dialog-subtitle">{format(recipe.portions)} порц. · {mealNames[recipe.meal]}</p><NutrientRow values={recipe.nutrients} /><h4>Ингредиенты</h4><div className="ingredients">{Object.entries(recipe.ingredients).map(([name, qty]) => <div key={name}><span>{name}</span><b>{format(qty)} {units[catalog?.products.find(product => product.name === name)?.unit ?? ''] ?? ''}</b></div>)}</div><h4>Приготовление</h4><p className="instructions">{selectedRecipe?.instructions ?? 'Инструкция пока недоступна.'}</p>{selectedRecipe?.source_url && <a className="text-button" href={selectedRecipe.source_url} target="_blank" rel="noreferrer">Источник идеи рецепта ↗</a>}</Modal>}
     {shelf && <Modal title="Цена и наличие в магазине" onClose={() => setShelf(null)}>
       <p className="dialog-subtitle">{shelf.pack.title ?? shelf.item.name} · {format(shelf.pack.size)} {units[shelf.item.unit]}</p>
       <form onSubmit={queueShelfEdit}>

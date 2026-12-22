@@ -1,4 +1,5 @@
 import unittest
+from collections import Counter
 from copy import deepcopy
 from pathlib import Path
 from shutil import copyfile
@@ -27,6 +28,16 @@ class WeekCycleTests(unittest.TestCase):
                 self.assertEqual(client.get('/api/week/history').json(), [])
                 original = client.post('/api/plan', json={'budget': 5000, 'period': 7}).json()
                 self.assertTrue(original['plan_id'])
+                alternative = client.post('/api/plan', json={
+                    'budget': 5000, 'period': 7, 'previous_plan_id': original['plan_id'],
+                }).json()
+                self.assertTrue(alternative.get('plan_id'), alternative)
+                self.assertNotEqual(
+                    Counter(meal['recipe_id'] for day in original['plan']['days'] for meal in day['meals']),
+                    Counter(meal['recipe_id'] for day in alternative['plan']['days'] for meal in day['meals']),
+                )
+                self.assertLessEqual(alternative['plan']['total_kopecks'], 500000)
+                self.assertEqual(alternative['plan']['inputs'], original['plan']['inputs'])
                 started = client.put('/api/week', json={'plan_id': original['plan_id']})
                 self.assertEqual(started.status_code, 200)
                 revision = started.json()['revision']
@@ -62,7 +73,7 @@ class WeekCycleTests(unittest.TestCase):
                 self.assertEqual(reopened['week']['completed_meals'], [breakfast])
                 swap_request = {'plan_id': reopened['plan_id'], 'week_revision': revision, 'day': 1, 'meal': 'breakfast'}
                 self.assertEqual(client.post('/api/swap', json=swap_request).status_code, 409)
-                preview = client.post('/api/swap', json=dict(swap_request, meal='dinner'))
+                preview = client.post('/api/swap', json=dict(swap_request, day=2, meal='dinner'))
                 self.assertEqual(preview.status_code, 200)
                 self.assertIn('proposed', preview.json(), preview.json())
                 self.assertEqual(dict(preview.json()['proposed']['days'][0]['meals'][0], day=1), breakfast)

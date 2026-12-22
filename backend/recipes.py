@@ -12,10 +12,14 @@ MEALS = dict(breakfast='Завтраки', lunch='Обеды', dinner='Ужин�
 UNITS = dict(g='г', ml='мл', pc='шт.')
 
 
+def recipe_rows():
+    return json.loads((ROOT / 'recipes.json').read_text('utf-8'))
+
+
 def load(db):
-    rows = json.loads((ROOT / 'recipes.json').read_text('utf-8'))
-    if Counter(r['meal'] for r in rows) != dict.fromkeys(MEALS, 10) or len({r['name'] for r in rows}) != 30:
-        raise ValueError('Нужно по 10 разных рецептов на каждый прием пищи')
+    rows = recipe_rows()
+    if Counter(r['meal'] for r in rows) != dict.fromkeys(MEALS, 20) or len({r['name'] for r in rows}) != len(rows):
+        raise ValueError('Нужно по 20 разных рецептов на каждый прием пищи')
     products = {name: pid for pid, name in db.execute('SELECT id,name FROM products')}
     with db:
         for r in rows:
@@ -38,7 +42,9 @@ def load(db):
 
 
 def publish(db):
-    lines = ['# RationOpt | 30 рецептов на одну порцию',
+    rows = recipe_rows()
+    sources = {row['name']: row['source_url'] for row in rows if 'source_url' in row}
+    lines = [f'# RationOpt | {len(rows)} рецептов на одну порцию',
              'КБЖУ и цены приблизительные. Чек показывает покупку полных упаковок с нуля для одного блюда. '
              'В общем списке покупок упаковки распределяются между блюдами, поэтому чеки складывать нельзя.',
              'Указан вес сырых ингредиентов, круп и макарон в сухом виде, консервов без заливки. '
@@ -56,6 +62,8 @@ def publish(db):
             lines.extend([f'### {i}. {name}',
                           f'**{kcal:g} ккал** · Белки {protein:g} г · Жиры {fat:g} г · Углеводы {carbs:g} г · Чек {cost:g} ₽'.replace('.', ','),
                           '\n'.join(f'- {food}, {qty} {UNITS[unit]}' for food, qty, unit in foods), steps])
+            if name in sources:
+                lines.append(f'[Источник идеи рецепта]({sources[name]})')
     (ROOT / 'Меню.md').write_text('\n\n'.join(lines)+'\n', encoding='utf-8')
 
 

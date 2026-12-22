@@ -4,6 +4,7 @@ from itertools import product
 from datetime import date
 from decimal import Decimal
 from math import isfinite
+from random import Random
 from time import monotonic
 
 from ortools.sat.python import cp_model as cp
@@ -68,26 +69,26 @@ def _variants(db, excluded, packs, stock, max_cook_minutes):
 
 def plan_day(db, budget_kopecks, targets=(2200,120,80,250), tolerance=(5,5,5,5),
              *, excluded=(), as_of=None, store=None, seconds=10,
-             mode='fitness', max_cook_minutes=50, shopping=None):
+             mode='fitness', max_cook_minutes=50, shopping=None, previous=None):
     """Targets are kcal, protein, fat, carbs. Tolerances are percentages."""
     return _plan(db,budget_kopecks,targets,tolerance,excluded,as_of,store,seconds,1,None,
-                 mode=mode,max_cook_minutes=max_cook_minutes,shopping=shopping)
+                 mode=mode,max_cook_minutes=max_cook_minutes,shopping=shopping,previous=previous)
 
 
 def plan_week(db, budget_kopecks, targets=(2200,120,80,250), tolerance=(5,5,5,5),
               *, excluded=(), as_of=None, store=None, seconds=10, max_repeat=None, variety=False,
-              mode='fitness', max_cook_minutes=50, shopping=None, fixed=None):
+              mode='fitness', max_cook_minutes=50, shopping=None, fixed=None, previous=None):
     """One budget for seven days. Optional cap applies per recipe across all portions."""
     if max_repeat is not None and (type(max_repeat) is not int or not 1<=max_repeat<=7):
         raise ValueError('Лимит повторов должен быть от 1 до 7')
     if type(variety) is not bool:
         raise ValueError('Параметр variety должен быть логическим')
     return _plan(db,budget_kopecks,targets,tolerance,excluded,as_of,store,seconds,7,max_repeat,variety,
-                 mode=mode,max_cook_minutes=max_cook_minutes,shopping=shopping,fixed=fixed)
+                 mode=mode,max_cook_minutes=max_cook_minutes,shopping=shopping,fixed=fixed,previous=previous)
 
 
 def _plan(db,budget_kopecks,targets,tolerance,excluded,as_of,store,seconds,period,max_repeat,
-          variety=False,swap=None,*,mode='fitness',max_cook_minutes=50,shopping=None,fixed=None):
+          variety=False,swap=None,*,mode='fitness',max_cook_minutes=50,shopping=None,fixed=None,previous=None):
     if type(budget_kopecks) is not int or not 0 < budget_kopecks <= 10**10:
         raise ValueError('Нужен положительный бюджет в копейках')
     if len(targets)!=4 or len(tolerance)!=4 or not isfinite(seconds) or seconds<=0:
@@ -111,13 +112,17 @@ def _plan(db,budget_kopecks,targets,tolerance,excluded,as_of,store,seconds,perio
     if empty:
         return dict(info, status='missing_prices' if missing else 'no_recipes', meals_missing=empty)
 
+    weights = {}
+    if previous and mode == 'fitness':
+        rng = Random()
+        weights = {rid: rng.randint(1, 100) for rid in sorted({v[0] for group in groups.values() for v in group})}
     model = cp.CpModel()
     deadline = monotonic()+seconds
     if period == 7:
         info['settings'] = dict(budget_kopecks=budget_kopecks, targets=[g/SCALE for g in goal],
                                 tolerance=[t/100 for t in tol], excluded=sorted(excluded))
         return _week(groups, goal, bounds, packs, units, info, budget_kopecks, deadline,
-                     max_repeat,variety,swap,shopping,stock,fixed or {})
+                     max_repeat,variety,swap,shopping,stock,fixed or {},previous,weights)
     if swap:
         original, _, slot = swap
         meal = MEALS[slot]
@@ -154,11 +159,17 @@ def _plan(db,budget_kopecks,targets,tolerance,excluded,as_of,store,seconds,perio
             costs.append(pack.price*count)
         model.add(sum(supply)+stock[name]>=demand)
     cost = sum(costs) + shopping.paid
+    appearances = defaultdict(list)
+    for flag, variant in choices:
+        appearances[variant[0]].append(flag)
+    _different_menu(model, appearances, previous)
     penalty = sum(penalties)
+    if weights:
+        penalty = sum(flag * weights[v[0]] for flag, v in choices)
     if mode == 'quick' and not swap:
         penalty = sum(flag*COOK_MINUTES[v[1]] for flag,v in choices)
     result = _solve(model,cost,penalty,budget_kopecks,deadline,info,
-                    prefer_cost=mode == 'economy' and not swap)
+                    prefer_cost=mode == 'economy' and not swap, alternative=bool(previous))
     if isinstance(result,dict):
         return result
     solver,status = result
@@ -183,7 +194,20 @@ def _overlap(meals):
             if names.intersection(lunch) and names.intersection(dinner)]
 
 
-def _week(groups, goal, bounds, packs, units, info, budget, deadline, cap,variety,swap,shopping,stock,fixed):
+def _different_menu(model, appearances, previous):
+    if not previous or previous.keys() - appearances.keys():
+        return
+    differences = []
+    for rid, count in previous.items():
+        differs = model.new_bool_var(f'different_recipe_{rid}')
+        occurrences = sum(appearances[rid])
+        model.add(occurrences != count).only_enforce_if(differs)
+        model.add(occurrences == count).only_enforce_if(differs.Not())
+        differences.append(differs)
+    model.add_bool_or(differences)
+
+
+def _week(groups, goal, bounds, packs, units, info, budget, deadline, cap,variety,swap,shopping,stock,fixed,previous,weights):
     # Daily constraints are identical. Count occurrences of each valid triple
     # instead of searching permutations of the same seven days.
     model = cp.CpModel()
@@ -206,15 +230,17 @@ def _week(groups, goal, bounds, packs, units, info, budget, deadline, cap,variet
         amounts = Counter()
         for rid,_,_,items,_ in meals:
             amounts.update(items)
-            if cap:
+            if cap or previous:
                 appearances[rid].append(times)
         for name,qty in amounts.items():
             demand[name].append((qty,times))
     if not options:
         return dict(info,status='missing_prices' if info['missing_prices'] else 'nutrition_infeasible')
     model.add(sum(counts)==7)
-    for occurrences in appearances.values():
-        model.add(sum(occurrences)<=cap)
+    if cap:
+        for occurrences in appearances.values():
+            model.add(sum(occurrences)<=cap)
+    _different_menu(model, appearances, previous)
     costs = []
     for name,terms in demand.items():
         limit = 7*max(q for q,_ in terms)
@@ -235,6 +261,10 @@ def _week(groups, goal, bounds, packs, units, info, budget, deadline, cap,variet
         repeated = model.new_int_var(0,7,'same_group_days')
         model.add(repeated==sum(conflicts))
         penalty = repeated*(7*4*10000+1)+error
+    if weights:
+        penalty = sum(count * sum(weights[v[0]] for v in meals) for count, meals in zip(counts, options))
+        if conflicts:
+            penalty += repeated * (7 * len(MEALS) * max(weights.values()) + 1)
     if info['mode'] == 'quick' and not swap:
         penalty = sum(times*sum(COOK_MINUTES[meal[1]] for meal in meals)
                       for times,meals in zip(counts,options))
@@ -267,7 +297,7 @@ def _week(groups, goal, bounds, packs, units, info, budget, deadline, cap,variet
             model.add(changed==sum(changes))
             penalty = changed*(8*280001)+penalty
     result = _solve(model,cost,penalty,budget,deadline,info,'no_swap' if swap else 'repeat_limit',
-                    prefer_cost=info['mode'] == 'economy' and not swap)
+                    prefer_cost=info['mode'] == 'economy' and not swap, alternative=bool(previous))
     if isinstance(result,dict):
         return result
     solver,status = result
@@ -312,7 +342,7 @@ def _week_report(days,packs,units,bounds,budget,info,status,bill,cap,variety,sho
                         overlaps=overlaps),status,bill,shopping,stock)
 
 
-def _solve(model,cost,penalty,budget_kopecks,deadline,info,impossible='nutrition_infeasible',*,prefer_cost=False):
+def _solve(model,cost,penalty,budget_kopecks,deadline,info,impossible='nutrition_infeasible',*,prefer_cost=False,alternative=False):
 
     within_budget = model.new_bool_var('budget')
     model.add(cost<=budget_kopecks).only_enforce_if(within_budget)
@@ -335,6 +365,8 @@ def _solve(model,cost,penalty,budget_kopecks,deadline,info,impossible='nutrition
 
     status = solve()
     if status == cp.INFEASIBLE:
+        if alternative:
+            return dict(info, status='no_alternative')
         model.clear_assumptions()
         model.add(within_budget==0)
         model.minimize(cost)

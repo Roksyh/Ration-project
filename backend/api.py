@@ -1,5 +1,5 @@
 """Local web API for RationOpt's existing console optimizer."""
-from collections import OrderedDict
+from collections import Counter, OrderedDict
 from contextlib import closing
 from datetime import date
 import json
@@ -19,6 +19,7 @@ from pydantic import BaseModel, Field
 from .catalog import connect
 from .day import MEALS, plan_day, plan_week
 from .retail import STORES, attach_products, snapshots
+from .recipes import recipe_rows
 from .shopping import Shopping
 from .store_feed import refresh
 from .swap import describe_change, propose_swap
@@ -32,6 +33,7 @@ app = FastAPI(title='RationOpt')
 app.include_router(router)
 plans = OrderedDict()
 plans_lock = Lock()
+recipe_sources = {r['name']: r['source_url'] for r in recipe_rows() if 'source_url' in r}
 
 
 class StoreRequest(BaseModel):
@@ -52,6 +54,7 @@ class PlanRequest(BaseModel, validate_default=True):
     mode: Literal['fitness', 'economy', 'quick'] = 'fitness'
     max_cook_minutes: int = Field(default=50, ge=10, le=120)
     pantry: dict[str, Decimal] = Field(default_factory=dict, max_length=200)
+    previous_plan_id: str | None = Field(default=None, exclude=True)
 
 
 class ShelfEdit(BaseModel):
@@ -116,7 +119,7 @@ def catalog():
     with closing(connect(DATABASE)) as db:
         products = [dict(id=pid, name=name, unit=unit) for pid, name, unit in
                     db.execute('SELECT id,name,unit FROM products ORDER BY name')]
-        recipes = [dict(id=rid, name=name, instructions=instructions) for rid, name, instructions in
+        recipes = [dict(id=rid, name=name, instructions=instructions, source_url=recipe_sources.get(name)) for rid, name, instructions in
                    db.execute('SELECT id,name,instructions FROM recipes ORDER BY id')]
         return dict(products=products, recipes=recipes, as_of=snapshot_date(db).isoformat())
 
@@ -150,6 +153,15 @@ def cached_plan(owner, key):
 
 @app.post('/api/plan')
 def calculate(request: PlanRequest, owner: str = Depends(require_user)):
+    previous = None
+    if request.previous_plan_id:
+        old = cached_plan(owner, request.previous_plan_id)
+        if old is None:
+            raise HTTPException(404, 'Предыдущий расчёт устарел. Открой параметры и собери рацион заново.')
+        days = old.get('days', [old])
+        if len(days) != request.period:
+            raise HTTPException(422, 'Другой вариант можно подобрать только на тот же период.')
+        previous = Counter(meal['recipe_id'] for day in days for meal in day['meals'])
     with closing(connect(DATABASE)) as db:
         try:
             store = None
@@ -178,20 +190,21 @@ def calculate(request: PlanRequest, owner: str = Depends(require_user)):
                     raise ValueError('Укажите запас от 0 до 100 000 с шагом 0,5.')
                 if half:
                     pantry[name] = int(half)
-            result = run_plan(db, request, as_of, store, Shopping(pantry=pantry))
+            result = run_plan(db, request, as_of, store, Shopping(pantry=pantry), previous=previous)
         except (ValueError, ArithmeticError) as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
     result['inputs'] = request.model_dump(mode='json')
     return dict(plan=result, plan_id=remember(result, owner))
 
 
-def run_plan(db, request, as_of, store, shopping, fixed=None):
+def run_plan(db, request, as_of, store, shopping, fixed=None, previous=None):
     planner = plan_week if request.period == 7 else plan_day
     weekly = dict(max_repeat=request.max_repeat, variety=request.variety, fixed=fixed) if request.period == 7 else {}
     db.execute('BEGIN')
     result = planner(db, int(request.budget * 100), request.targets, request.tolerance,
                      excluded=request.excluded, as_of=as_of, store=store,
-                     mode=request.mode, max_cook_minutes=request.max_cook_minutes, shopping=shopping, **weekly)
+                     mode=request.mode, max_cook_minutes=request.max_cook_minutes, shopping=shopping,
+                     previous=previous, **weekly)
     return attach_products(db, result)
 
 
