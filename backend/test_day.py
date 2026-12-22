@@ -37,6 +37,8 @@ class DayTests(unittest.TestCase):
         r = plan_day(self.db,cheapest-1)
         self.assertEqual(r['status'],'over_budget')
         self.assertEqual(r['shortage_kopecks'],1)
+        economy = plan_day(self.db, 500000, mode='economy')
+        self.assertEqual(economy['total_kopecks'], cheapest)
 
     @staticmethod
     def score(values):
