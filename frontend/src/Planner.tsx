@@ -14,7 +14,7 @@ export type BasketItem = { name: string; unit: string; required: number; leftove
 type ShelfEdit = { name: string; size: number; price_kopecks: number | null; url?: string | null };
 type Mode = 'fitness' | 'economy' | 'quick';
 type PreviewKind = 'meal' | 'shopping' | 'economy';
-export type Plan = Partial<Day> & { inputs?: Inputs; mode?: Mode; status: string; as_of: string; store?: [string, string, string] | null; days?: Day[]; basket?: BasketItem[]; total_kopecks?: number; remaining_kopecks?: number; minimum_kopecks?: number; shortage_kopecks?: number; missing_prices?: string[]; shopping?: { purchased: BasketItem[]; edits: ShelfEdit[] }; paid_kopecks?: number };
+export type Plan = Partial<Day> & { inputs?: Inputs; mode?: Mode; status: string; as_of: string; prices_stale?: boolean; store?: [string, string, string] | null; days?: Day[]; basket?: BasketItem[]; total_kopecks?: number; remaining_kopecks?: number; minimum_kopecks?: number; shortage_kopecks?: number; missing_prices?: string[]; shopping?: { purchased: BasketItem[]; edits: ShelfEdit[] }; paid_kopecks?: number };
 type Catalog = { products: { id: number; name: string; unit: string }[]; recipes: { id: number; name: string; instructions: string; source_url?: string | null }[]; as_of: string };
 type Response = { plan: Plan; plan_id: string | null };
 type Saved = { id: string; title: string; created: string; period: number; total: number };
@@ -706,7 +706,7 @@ export function Planner({ account }: { account?: ReactNode }) {
                 {storeOptions.map(store => <option key={store.code} value={store.code}>{store.name}</option>)}
               </select>
               {retailer === 'magnit' && <label className="check-label"><input type="checkbox" checked={useOnline} onChange={event => { setUseOnline(event.target.checked); markDirty(); }} /> Онлайн-каталог без адреса</label>}
-              {onlineMode ? <p className="settings-note">Сравниваем цены брендов и упаковок на весь рацион. По адресу цена и наличие могут отличаться.</p> : <>
+              {onlineMode ? <p className="settings-note">Цены и упаковки подбираем автоматически по онлайн-каталогу «Магнита».</p> : <>
                 <label className="field-label" htmlFor="city">Город</label>
                 <input id="city" className="store-input" list="store-cities" value={city} placeholder="Выбери или введи город" onChange={event => { setCity(event.target.value); setBranch(''); markDirty(); }} />
                 <datalist id="store-cities">{cities.map(name => <option key={name} value={name} />)}</datalist>
@@ -762,7 +762,8 @@ export function Planner({ account }: { account?: ReactNode }) {
         </form>}
         <div className="results" ref={resultRef} aria-busy={pending}>
           {error && <div className="notice error" role="alert">{error}</div>}
-          {pending ? <div className="result-empty"><span className="large-spinner" /><h3>Собираем рацион</h3><p>Проверяем цены каталога и подбираем блюда в пределах бюджета.</p></div> : !plan ? <div className="result-empty"><img src={`${base}images/meals.webp`} alt="Пример блюд на день" /><h3>{demoMode ? 'Пример рациона' : 'Твой план — здесь'}</h3><p>{demoMode ? 'Выбери период, чтобы посмотреть меню, рецепты и список продуктов.' : 'После расчёта появятся меню, дневные показатели и единый список продуктов.'}</p></div> : !plan.basket || !currentDay ? <div className="result-empty result-failed" role="status"><span className="status-icon">!</span><h3>Пока нет подходящего плана</h3><p>{statusText(plan)}</p>{plan.mode === 'quick' && <p>Попробуй увеличить время на одно блюдо.</p>}{plan.missing_prices && plan.missing_prices.length > 0 && <p>Нет цен: {plan.missing_prices.join(', ')}.</p>}</div> : <>
+          {!pending && plan?.prices_stale && <div className="notice" role="status">Каталог магазина временно недоступен. Цены взяты из последней проверки за {dateLabel(plan.as_of)}.</div>}
+          {pending ? <div className="result-empty"><span className="large-spinner" /><h3>Собираем рацион</h3><p>Проверяем цены каталога и подбираем блюда в пределах бюджета.</p></div> : !plan ? <div className="result-empty"><img src={`${base}images/meals.webp`} alt="Пример блюд на день" /><h3>{demoMode ? 'Пример рациона' : 'Твой план — здесь'}</h3><p>{demoMode ? 'Выбери период, чтобы посмотреть меню, рецепты и список продуктов.' : 'После расчёта появятся меню и список покупок с ценами.'}</p></div> : !plan.basket || !currentDay ? <div className="result-empty result-failed" role="status"><span className="status-icon">!</span><h3>Пока нет подходящего плана</h3><p>{statusText(plan)}</p>{plan.mode === 'quick' && <p>Попробуй увеличить время на одно блюдо.</p>}{plan.missing_prices && plan.missing_prices.length > 0 && <p>Нет цен: {plan.missing_prices.join(', ')}.</p>}</div> : <>
             {dirty && <div className="notice" role="status">{demoMode ? 'Выбран другой период. Покажи пример заново, чтобы обновить меню.' : 'Параметры изменились. Рассчитай меню заново, чтобы обновить результат.'}</div>}
             <div className="result-top"><div><p className="result-label">{demoMode && 'Пример · '}{plan.store ? `${storeOptions.find(shop => shop.code === plan.store?.[0])?.name ?? plan.store[0]} · ${plan.store[1]}` : demoMode ? (plan.status === 'optimal' ? 'Оптимальный вариант' : 'Допустимый вариант') : 'Справочные цены RationOpt'}{!demoMode && plan.mode && ` · ${modes[plan.mode].label}`}</p><h3>{days.length === 7 ? 'Меню на неделю' : 'Меню на день'}</h3></div><div className="bill"><span>{plan.store ? 'Общий чек' : 'Ориентировочная стоимость'}</span><strong>{money(plan.total_kopecks ?? 0)}</strong><small>Остаток бюджета {money(plan.remaining_kopecks ?? 0)}</small></div></div>
             {!demoMode && result?.plan_id && days.length === 7 && week !== undefined && <div className="week-actions">
@@ -802,7 +803,6 @@ export function Planner({ account }: { account?: ReactNode }) {
               <div className="basket-table">{toBuy.map(item => {
                 const purchased = checked.includes(item.name);
                 const missing = shelfEdits.some(edit => edit.name === item.name && edit.price_kopecks === null);
-                const magnitSearch = plan.store?.[0] === 'magnit';
                 return <div className={`basket-row ${purchased ? 'checked' : ''}`} key={item.name}>
                   <input type="checkbox" aria-label={`Отметить покупку: ${item.name}`} checked={purchased} disabled={missing} onChange={event => {
                     const checkedNow = event.target.checked;
@@ -813,9 +813,7 @@ export function Planner({ account }: { account?: ReactNode }) {
                     {item.packs.map(pack => {
                       const edit = shelfEdits.find(change => change.name === item.name && change.size === pack.size && change.url === pack.url);
                       return <div key={pack.size}>
-                        {pack.title && <strong>{!magnitSearch && pack.url
-                          ? <a className="product-source" href={pack.url} target="_blank" rel="noreferrer">{pack.title} ↗</a>
-                          : pack.title}</strong>}
+                        {pack.title && <strong>{pack.title}</strong>}
                         <span>{pack.count} × {format(pack.size)} {units[item.unit]} · {money(pack.price_kopecks)} за упаковку
                           {plan.shopping?.edits.some(correction => correction.name === item.name && correction.size === pack.size &&
                             (correction.url == null || correction.url === pack.url)) && ' · цена с полки'}</span>
@@ -827,9 +825,6 @@ export function Planner({ account }: { account?: ReactNode }) {
                         }}>Цена или наличие</button>}
                       </div>;
                     })}
-                    {magnitSearch && <a className="text-button shelf-action"
-                      href={`https://magnit.ru/search?term=${encodeURIComponent(item.name)}`} target="_blank" rel="noreferrer"
-                      aria-label={`Сравнить варианты в Магните: ${item.name}`}>Сравнить в Магните ↗</a>}
                     {Boolean(item.from_home) && <span>Из домашних запасов {format(item.from_home ?? 0)} {units[item.unit]}</span>}
                     <span>Останется {format(item.leftover)} {units[item.unit]}</span>
                   </div>

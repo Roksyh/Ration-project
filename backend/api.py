@@ -176,6 +176,7 @@ def calculate(request: PlanRequest, owner: str = Depends(require_user)):
         try:
             store = None
             as_of = snapshot_date(db)
+            prices_stale = False
             if request.store:
                 selected = request.store.model_dump()
                 def same_store(row):
@@ -187,8 +188,11 @@ def calculate(request: PlanRequest, owner: str = Depends(require_user)):
                     try:
                         refresh(db, feed)
                     except (OSError, ValueError) as exc:
-                        raise HTTPException(status_code=502, detail='Не удалось обновить цены с сайта выбранного магазина.') from exc
-                    match = next((row for row in snapshots(db) if same_store(row)), None)
+                        if not match:
+                            raise HTTPException(status_code=502, detail='Не удалось получить подтверждённые цены магазина.') from exc
+                        prices_stale = True
+                    else:
+                        match = next((row for row in snapshots(db) if same_store(row)), None)
                 if not match:
                     raise HTTPException(status_code=422, detail='Для этого магазина пока нет подтверждённых цен с названиями товаров.')
                 store = (match['retailer'], match['city'], match['branch'])
@@ -201,6 +205,8 @@ def calculate(request: PlanRequest, owner: str = Depends(require_user)):
                 if half:
                     pantry[name] = int(half)
             result = run_plan(db, request, as_of, store, Shopping(pantry=pantry), previous=previous)
+            if prices_stale:
+                result['prices_stale'] = True
         except (ValueError, ArithmeticError) as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
     result['inputs'] = request.model_dump(mode='json')

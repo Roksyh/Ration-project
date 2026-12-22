@@ -422,7 +422,6 @@ input[type=checkbox] { accent-color: var(--forest); width: 17px; height: 17px; m
 .advanced-settings > summary { cursor: pointer; font-size: 12px; font-weight: 750; }
 .store-notice { margin: 12px 0 0; }
 .calculate .arrow { flex-shrink: 0; }
-.product-source { display: block; color: var(--ink); font-weight: 700; text-decoration: underline; text-underline-offset: 2px; }
 .store-switch { margin-top: 12px; font-size: 13px; }
 
 .pantry-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(84px, .7fr) auto; align-items: center; gap: 8px; margin-top: 9px; font-size: 12px; }
