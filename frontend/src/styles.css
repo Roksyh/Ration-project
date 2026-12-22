@@ -437,3 +437,26 @@ input[type=checkbox] { accent-color: var(--forest); width: 17px; height: 17px; m
 .basket-edits .text-button { font-size: 12px; }
 .basket-row .queued-edit { color: #835038; font-weight: 700; }
 .receipt-summary .input-unit { max-width: 220px; }
+
+.plan-overview { margin: 0 0 30px; border-block: 1px solid #ded8c8; padding: 18px 0 21px; }
+.plan-overview h3 { margin: 0 0 17px; font-size: 15px; font-weight: 800; }
+.overview-grid { display: grid; grid-template-columns: minmax(0, .8fr) minmax(0, 1.6fr); gap: 25px; }
+.overview-budget { border-right: 1px solid #ded8c8; padding-right: 25px; }
+.overview-grid h4 { margin: 0 0 8px; color: #64705e; font-size: 12px; font-weight: 700; }
+.overview-cost { display: block; font-size: clamp(24px, 3vw, 36px); letter-spacing: -.05em; }
+.overview-meter { margin: 10px 0 7px; height: 5px; border-radius: 6px; background: #e3dece; overflow: hidden; }
+.overview-meter span { display: block; height: 100%; background: var(--forest); }
+.overview-budget-details { display: flex; flex-wrap: wrap; column-gap: 13px; row-gap: 3px; color: #64705e; font-size: 11px; }
+.overview-receipt { margin: 8px 0 0; font-size: 12px; }
+.overview-nutrients { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; margin: 0; }
+.overview-nutrients dt { font-size: 12px; font-weight: 650; }
+.overview-nutrients dd { display: grid; gap: 3px; margin: 4px 0 0; }
+.overview-nutrients strong { font-size: clamp(17px, 2.2vw, 26px); letter-spacing: -.035em; }
+.overview-nutrients small, .overview-nutrients dd span { color: #64705e; font-size: 11px; font-weight: 600; letter-spacing: 0; }
+@media (max-width: 680px) {
+  .overview-grid { grid-template-columns: 1fr; gap: 16px; }
+  .overview-budget { border-right: 0; border-bottom: 1px solid #ded8c8; padding: 0 0 14px; }
+}
+@media (max-width: 390px) {
+  .overview-nutrients { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}

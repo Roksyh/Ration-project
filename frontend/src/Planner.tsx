@@ -9,7 +9,7 @@ type Pack = { count: number; size: number; price_kopecks: number; title?: string
 type BasketItem = { name: string; unit: string; required: number; leftover: number; cost_kopecks: number; from_home?: number; from_purchased?: number; packs: Pack[] };
 type ShelfEdit = { name: string; size: number; price_kopecks: number | null };
 type Mode = 'fitness' | 'economy' | 'quick';
-type Plan = Partial<Day> & { mode?: Mode; status: string; as_of: string; store?: [string, string, string] | null; days?: Day[]; basket?: BasketItem[]; total_kopecks?: number; remaining_kopecks?: number; minimum_kopecks?: number; shortage_kopecks?: number; missing_prices?: string[]; shopping?: { purchased: BasketItem[]; edits: ShelfEdit[] }; paid_kopecks?: number };
+type Plan = Partial<Day> & { inputs?: Inputs; mode?: Mode; status: string; as_of: string; store?: [string, string, string] | null; days?: Day[]; basket?: BasketItem[]; total_kopecks?: number; remaining_kopecks?: number; minimum_kopecks?: number; shortage_kopecks?: number; missing_prices?: string[]; shopping?: { purchased: BasketItem[]; edits: ShelfEdit[] }; paid_kopecks?: number };
 type Catalog = { products: { id: number; name: string; unit: string }[]; recipes: { id: number; name: string; instructions: string }[]; as_of: string };
 type Response = { plan: Plan; plan_id: string | null };
 type Saved = { id: string; title: string; created: string; period: number; total: number };
@@ -80,6 +80,44 @@ function Modal({ title, children, onClose }: { title: string; children: ReactNod
 
 function NutrientRow({ values }: { values: Nutrients }) {
   return <div className="nutrient-row">{values.map((value, i) => <div key={i}><span>{nutrientLabels[i]}</span><strong>{format(value)} <small>{nutrientUnits[i]}</small></strong></div>)}</div>;
+}
+
+function PlanOverview({ plan, days, actual }: { plan: Plan; days: Day[]; actual: number | null }) {
+  const cost = plan.total_kopecks ?? 0;
+  const remaining = plan.remaining_kopecks ?? 0;
+  const limit = cost + remaining;
+  const average = nutrientLabels.map((_, index) =>
+    days.reduce((total, day) => total + day.nutrients[index], 0) / days.length);
+  const targets = plan.inputs?.targets.map(Number);
+
+  return <section className="plan-overview" aria-labelledby="plan-overview-title">
+    <h3 id="plan-overview-title">Сводка {days.length === 1 ? 'на день' : 'на неделю'}</h3>
+    <div className="overview-grid">
+      <div className="overview-budget">
+        <h4>Расчёт корзины</h4>
+        <strong className="overview-cost">{money(cost)}</strong>
+        {limit > 0 && <div className="overview-meter" aria-hidden="true"><span style={{ width: `${Math.min(100, cost / limit * 100)}%` }} /></div>}
+        <div className="overview-budget-details"><span>Бюджет {money(limit)}</span><span>Остаток по плану {money(remaining)}</span></div>
+        {actual !== null && <p className="overview-receipt">По чеку <strong>{money(actual)}</strong></p>}
+      </div>
+      <div className="overview-nutrition">
+        <h4>{days.length === 1 ? 'КБЖУ за день' : 'Средние КБЖУ за день'}</h4>
+        <dl className="overview-nutrients">
+          {average.map((value, index) => {
+            const goal = targets?.[index];
+            const unit = nutrientUnits[index];
+            return <div key={nutrientLabels[index]}>
+              <dt>{nutrientLabels[index]}</dt>
+              <dd>
+                <strong>{format(value)} <small>{unit}</small></strong>
+                {goal !== undefined && <span>Цель {format(goal)} {unit}</span>}
+              </dd>
+            </div>;
+          })}
+        </dl>
+      </div>
+    </div>
+  </section>;
 }
 
 export function Planner({ account }: { account?: ReactNode }) {
@@ -376,6 +414,8 @@ export function Planner({ account }: { account?: ReactNode }) {
     </section> :
     <div className="planner-shell">
       <div className="planner-heading"><div><p className="eyebrow"><span /> Планировщик питания</p><h2>Собери свой <em>рацион.</em></h2></div><p>{demoMode ? 'Открой готовый пример расчёта на день или неделю.' : 'Выбери магазин и бюджет. В покупках будут конкретные товары, фасовки и ссылки на каталог.'}</p></div>
+      {signedIn && !pending && plan?.basket && days.length > 0 &&
+        <PlanOverview plan={plan} days={days} actual={receiptTotal === '' ? null : actualTotal} />}
       <div className="workspace">
         <form className="settings" onSubmit={submitPlan}>
           {demoMode && <div className="notice" role="status">Демонстрационная версия. Примеры рассчитаны алгоритмом RationOpt. Для изменения параметров и последовательных замен нужен запущенный сервер.</div>}
