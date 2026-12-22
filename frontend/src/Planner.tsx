@@ -11,7 +11,7 @@ export type TrackedMeal = Meal & { day: number };
 export type Day = { nutrients: Nutrients; meals: Meal[] };
 type Pack = { count: number; size: number; price_kopecks: number; title?: string; url?: string };
 export type BasketItem = { name: string; unit: string; required: number; leftover: number; cost_kopecks: number; from_home?: number; from_purchased?: number; packs: Pack[] };
-type ShelfEdit = { name: string; size: number; price_kopecks: number | null };
+type ShelfEdit = { name: string; size: number; price_kopecks: number | null; url?: string | null };
 type Mode = 'fitness' | 'economy' | 'quick';
 type PreviewKind = 'meal' | 'shopping' | 'economy';
 export type Plan = Partial<Day> & { inputs?: Inputs; mode?: Mode; status: string; as_of: string; store?: [string, string, string] | null; days?: Day[]; basket?: BasketItem[]; total_kopecks?: number; remaining_kopecks?: number; minimum_kopecks?: number; shortage_kopecks?: number; missing_prices?: string[]; shopping?: { purchased: BasketItem[]; edits: ShelfEdit[] }; paid_kopecks?: number };
@@ -22,7 +22,7 @@ type Inputs = { period: 1 | 7; budget: string; targets: string[]; tolerance: str
 type Restored = Response & { plan: Plan & { inputs: Inputs } };
 type WeekProgress = { revision: string; started_on: string | null; active: boolean; next_inputs: Inputs | null; completed_meals: TrackedMeal[] };
 type RestoredWeek = Restored & { week: WeekProgress };
-type Swap = { status: string; plan_id: string | null; proposed?: Plan; changes?: { day: number; meal: MealType; before: Meal; after: Meal }[]; package_changes?: { name: string; unit: string; size: number; delta: number }[]; nutrition_changes?: { day: number; before: Nutrients; after: Nutrients }[]; delta_kopecks?: number; old_kopecks?: number; new_kopecks?: number };
+type Swap = { status: string; plan_id: string | null; proposed?: Plan; changes?: { day: number; meal: MealType; before: Meal; after: Meal }[]; package_changes?: { name: string; unit: string; size: number; delta: number; url?: string; title?: string }[]; nutrition_changes?: { day: number; before: Nutrients; after: Nutrients }[]; delta_kopecks?: number; old_kopecks?: number; new_kopecks?: number };
 type Snapshot = { retailer: string; city: string; branch: string; checked_on: string | null; online?: boolean };
 type StoreCatalog = { retailers: { code: string; name: string }[]; snapshots: Snapshot[] };
 const retailers = [{ code: '5ka', name: 'Пятёрочка' }, { code: 'magnit', name: 'Магнит' }, { code: 'chizhik', name: 'Чижик' }, { code: 'perekrestok', name: 'Перекрёсток' }];
@@ -466,10 +466,11 @@ export function Planner({ account }: { account?: ReactNode }) {
     if (!shelf) return;
     const edit = {
       name: shelf.item.name, size: shelf.pack.size,
+      url: shelf.pack.url,
       price_kopecks: unavailable ? null : Math.round(Number(shelfPrice) * 100),
     };
     setShelfEdits(old => {
-      const others = old.filter(change => change.name !== edit.name || change.size !== edit.size);
+      const others = old.filter(change => change.name !== edit.name || change.size !== edit.size || change.url !== edit.url);
       return edit.price_kopecks === shelf.pack.price_kopecks ? others : [...others, edit];
     });
     if (unavailable) setChecked(old => old.filter(name => name !== edit.name));
@@ -705,7 +706,7 @@ export function Planner({ account }: { account?: ReactNode }) {
                 {storeOptions.map(store => <option key={store.code} value={store.code}>{store.name}</option>)}
               </select>
               {retailer === 'magnit' && <label className="check-label"><input type="checkbox" checked={useOnline} onChange={event => { setUseOnline(event.target.checked); markDirty(); }} /> Онлайн-каталог без адреса</label>}
-              {onlineMode ? <p className="settings-note">Цены открытого каталога Магнита. По адресу цена и наличие могут отличаться.</p> : <>
+              {onlineMode ? <p className="settings-note">Сравниваем цены брендов и упаковок на весь рацион. По адресу цена и наличие могут отличаться.</p> : <>
                 <label className="field-label" htmlFor="city">Город</label>
                 <input id="city" className="store-input" list="store-cities" value={city} placeholder="Выбери или введи город" onChange={event => { setCity(event.target.value); setBranch(''); markDirty(); }} />
                 <datalist id="store-cities">{cities.map(name => <option key={name} value={name} />)}</datalist>
@@ -809,11 +810,12 @@ export function Planner({ account }: { account?: ReactNode }) {
                   <div>
                     {!plan.store && <strong>{item.name}</strong>}
                     {item.packs.map(pack => {
-                      const edit = shelfEdits.find(change => change.name === item.name && change.size === pack.size);
+                      const edit = shelfEdits.find(change => change.name === item.name && change.size === pack.size && change.url === pack.url);
                       return <div key={pack.size}>
                         {pack.title && <strong>{pack.url ? <a className="product-source" href={pack.url} target="_blank" rel="noreferrer">{pack.title} ↗</a> : pack.title}</strong>}
                         <span>{pack.count} × {format(pack.size)} {units[item.unit]} · {money(pack.price_kopecks)} за упаковку
-                          {plan.shopping?.edits.some(correction => correction.name === item.name && correction.size === pack.size) && ' · цена с полки'}</span>
+                          {plan.shopping?.edits.some(correction => correction.name === item.name && correction.size === pack.size &&
+                            (correction.url == null || correction.url === pack.url)) && ' · цена с полки'}</span>
                         {edit && <span className="queued-edit">{edit.price_kopecks === null ? 'Нет в магазине' : `Цена с полки ${money(edit.price_kopecks)}`} · к пересчёту</span>}
                         {!demoMode && plan.store && <button type="button" className="text-button shelf-action" disabled={dirty || saving || swapPending} aria-label={`Цена или наличие: ${pack.title ?? item.name}, ${pack.size} ${units[item.unit]}`} onClick={() => {
                           setShelf({ item, pack });
@@ -936,7 +938,7 @@ export function Planner({ account }: { account?: ReactNode }) {
           {swap.proposed.basket?.flatMap(item => item.packs.map(pack => <p key={`${item.name}-${pack.size}`}>{pack.count} × {pack.title ?? item.name}, {format(pack.size)} {units[item.unit]} · {money(pack.price_kopecks * pack.count)}</p>))}
           {Boolean(swap.proposed.paid_kopecks) && <p>Уже оплачено · {money(swap.proposed.paid_kopecks ?? 0)}</p>}
         </details> : Boolean(swap.package_changes?.length) && <details className="exclude shopping-summary"><summary>Изменения покупок</summary>
-          {swap.package_changes?.map(item => <p key={`${item.name}-${item.size}`}>{item.delta > 0 ? '+' : ''}{item.delta} уп. {item.name}, {item.size} {units[item.unit]}</p>)}
+          {swap.package_changes?.map(item => <p key={`${item.name}-${item.size}-${item.url ?? ''}`}>{item.delta > 0 ? '+' : ''}{item.delta} уп. {item.title || item.name}, {item.size} {units[item.unit]}</p>)}
         </details>}
         <div className="dialog-actions"><button className="pill primary" disabled={weekBusy} onClick={acceptSwap}>{previewKind === 'economy' ? 'Выбрать «Эконом»' : 'Применить'} <Arrow /></button><button className="pill outline" disabled={weekBusy} onClick={() => setSwapOpen(false)}>Отмена</button></div>
       </> : swap ? <p className="notice" role="status">{statusText(swap)}</p> : null}

@@ -52,14 +52,17 @@ def describe_change(plan, new):
         packs = Counter()
         for line in p['basket'] + p.get('shopping', {}).get('purchased', []):
             for pack in line['packs']:
-                packs[line['name'],line['unit'],pack['size']] += pack['count']
+                packs[line['name'],line['unit'],pack['size'],pack.get('url') or '',pack.get('title') or ''] += pack['count']
         return packs
     old_packs,new_packs = packages(plan),packages(new)
     diff = []
     for key in sorted(old_packs.keys() | new_packs.keys()):
         delta = new_packs.get(key,0)-old_packs.get(key,0)
         if delta:
-            diff.append(dict(name=key[0],unit=key[1],size=key[2],delta=delta))
+            change = dict(name=key[0],unit=key[1],size=key[2],delta=delta)
+            if key[3]:
+                change.update(url=key[3], title=key[4])
+            diff.append(change)
     return dict(status=new['status'], proposed=new, changes=changes, package_changes=diff,
                 nutrition_changes=nutrition_changes,
                 old_kopecks=plan['total_kopecks'], new_kopecks=new['total_kopecks'],

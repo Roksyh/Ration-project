@@ -23,7 +23,9 @@ def connect(path: str | Path = ":memory:") -> sqlite3.Connection:
             db.executescript(Path(__file__).with_name("nutrients.sql").read_text("utf-8"))
         if version in (0, 1, 2, 3):
             db.executescript(Path(__file__).with_name("store_products.sql").read_text("utf-8"))
-        elif version != 4:
+        if version in (0, 1, 2, 3, 4):
+            db.executescript(Path(__file__).with_name("sku_offers.sql").read_text("utf-8"))
+        elif version != 5:
             raise ValueError(f"Неизвестная версия каталога {version}")
         return db
     except Exception:
@@ -55,22 +57,25 @@ def load_packs(db, as_of, store=None):
     if store is not None:
         # A store snapshot is valid only on its observation date.
         rows = db.execute("""
-            SELECT p.name, k.size, o.price_kopecks
+            SELECT p.name, k.size, coalesce(sku.price_kopecks, o.price_kopecks),
+                   coalesce(sku.title, legacy.title), coalesce(sku.url, o.url)
             FROM offers o JOIN packages k ON k.id=o.package_id
             JOIN products p ON p.id=k.product_id
+            LEFT JOIN store_products legacy USING(retailer,city,branch,package_id,checked_on)
+            LEFT JOIN sku_offers sku USING(retailer,city,branch,package_id,checked_on)
             WHERE o.retailer=? AND o.city=? AND o.branch=? AND o.checked_on=?
               AND o.status IN ('regular','promo')
-            ORDER BY p.id,k.size
+            ORDER BY p.id,k.size,3,5
         """, (*store, as_of.isoformat()))
     else:
         rows = db.execute("""
-        SELECT p.name, k.size, v.price_kopecks
+        SELECT p.name, k.size, v.price_kopecks, NULL, NULL
         FROM packages k JOIN products p ON p.id=k.product_id
         JOIN prices v ON v.package_id=k.id
         WHERE v.observed_on=(SELECT max(observed_on) FROM prices
                              WHERE package_id=k.id AND observed_on<=?)
         ORDER BY p.id, k.size
         """, (as_of.isoformat(),))
-    for name, size, price in rows:
-        packs.setdefault(name, []).append(Pack(size, price))
+    for name, size, price, title, url in rows:
+        packs.setdefault(name, []).append(Pack(size, price, title, url))
     return packs

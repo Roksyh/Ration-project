@@ -1,6 +1,6 @@
 """Local web API for RationOpt's existing console optimizer."""
 from collections import Counter, OrderedDict
-from contextlib import closing
+from contextlib import asynccontextmanager, closing
 from datetime import date
 import json
 import os
@@ -18,8 +18,8 @@ from pydantic import BaseModel, Field
 
 from .catalog import connect
 from .day import MEALS, plan_day, plan_week
-from .retail import STORES, attach_products, snapshots
-from .recipes import recipe_rows
+from .retail import STORES, snapshots
+from .recipes import load as load_recipes, recipe_rows
 from .shopping import Shopping
 from .store_feed import refresh
 from .swap import describe_change, propose_swap
@@ -29,7 +29,16 @@ ROOT = Path(__file__).resolve().parents[1]
 DATABASE = Path(os.environ.get('RATIONOPT_CATALOG', ROOT / 'catalog.sqlite3'))
 FEEDS = Path(os.environ.get('RATIONOPT_STORE_FEEDS', ROOT / 'store_feeds.json'))
 MAGNIT_ONLINE = ('magnit', 'Онлайн-каталог', 'Без адреса')
-app = FastAPI(title='RationOpt')
+
+
+@asynccontextmanager
+async def lifespan(_app):
+    with closing(connect(DATABASE)) as db:
+        load_recipes(db, combinations=True)
+    yield
+
+
+app = FastAPI(title='RationOpt', lifespan=lifespan)
 app.include_router(router)
 plans = OrderedDict()
 plans_lock = Lock()
@@ -61,6 +70,7 @@ class ShelfEdit(BaseModel):
     name: str
     size: int = Field(gt=0)
     price_kopecks: int | None = Field(gt=0, le=100_000_000)
+    url: str | None = None
 
 
 class BasketPlanRequest(BaseModel):
@@ -201,11 +211,10 @@ def run_plan(db, request, as_of, store, shopping, fixed=None, previous=None):
     planner = plan_week if request.period == 7 else plan_day
     weekly = dict(max_repeat=request.max_repeat, variety=request.variety, fixed=fixed) if request.period == 7 else {}
     db.execute('BEGIN')
-    result = planner(db, int(request.budget * 100), request.targets, request.tolerance,
-                     excluded=request.excluded, as_of=as_of, store=store,
-                     mode=request.mode, max_cook_minutes=request.max_cook_minutes, shopping=shopping,
-                     previous=previous, **weekly)
-    return attach_products(db, result)
+    return planner(db, int(request.budget * 100), request.targets, request.tolerance,
+                   excluded=request.excluded, as_of=as_of, store=store,
+                   mode=request.mode, max_cook_minutes=request.max_cook_minutes, shopping=shopping,
+                   previous=previous, **weekly)
 
 
 def week_progress(week):
@@ -355,8 +364,6 @@ def change_meal(request: SwapRequest, owner: str = Depends(require_user)):
         try:
             db.execute('BEGIN')
             result = propose_swap(db, plan, request.day, request.meal, fixed=fixed)
-            if 'proposed' in result:
-                attach_products(db, result['proposed'])
         except (ValueError, ArithmeticError) as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
     if 'proposed' in result:

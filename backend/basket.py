@@ -8,6 +8,8 @@ from typing import Iterable, Mapping, Sequence
 class Pack:
     size: int
     price: int
+    title: str | None = None
+    url: str | None = None
 
     def __post_init__(self):
         if any(type(x) is not int or x <= 0 for x in (self.size, self.price)):

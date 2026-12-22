@@ -3,6 +3,9 @@ import unittest
 from datetime import date
 
 from catalog import connect, shopping_list
+from backend.catalog import load_packs
+from backend.retail import import_offers
+from backend.shopping import Shopping
 
 
 class CatalogTests(unittest.TestCase):
@@ -84,3 +87,28 @@ class CatalogTests(unittest.TestCase):
         ]:
             with self.subTest(sql=sql), self.assertRaises(sqlite3.IntegrityError):
                 self.db.execute(sql)
+
+    def test_store_keeps_alternate_brands_for_one_pack_size(self):
+        store = ("magnit", "Нижний Новгород", "A")
+        as_of = date(2026, 1, 1)
+        offers = [
+            dict(ingredient="Хлопья", size=500, price_rub="500", title="Марка А",
+                 url="https://example.org/a"),
+            dict(ingredient="Хлопья", size=500, price_rub="450", title="Марка Б",
+                 url="https://example.org/b"),
+            dict(ingredient="Молоко", size=250, price_rub="50", title="Молоко 250 мл",
+                 url="https://example.org/milk"),
+        ]
+        import_offers(self.db, (dict(offer, retailer=store[0], city=store[1],
+                                    branch=store[2], checked_on=as_of.isoformat()) for offer in offers))
+        catalog = load_packs(self.db, as_of, store)
+        self.assertEqual(len(catalog["Хлопья"]), 2)
+        lines = shopping_list(self.db, [1], as_of, store=store)
+        pack, _ = lines[0].packs[0]
+        self.assertEqual((pack.title, pack.url, sum(line.cost for line in lines)),
+                         ("Марка Б", offers[1]["url"], 50000))
+        correction = dict(name="Хлопья", size=500, url=pack.url, price_kopecks=None)
+        revised = Shopping().revise([dict(name="Хлопья", packs=[dict(size=500, url=pack.url)])],
+                                    [], [correction])
+        alternate, = revised.offers(catalog)["Хлопья"]
+        self.assertEqual((alternate.title, alternate.price), ("Марка А", 50000))

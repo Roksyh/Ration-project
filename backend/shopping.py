@@ -1,8 +1,10 @@
 """Groceries already on hand and corrections to one catalog snapshot."""
 from collections import Counter
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
-from .basket import Pack
+
+def _pack_key(name, pack):
+    return name, pack['size'], pack.get('url')
 
 
 @dataclass
@@ -28,33 +30,42 @@ class Shopping:
         return sum(item['cost_kopecks'] for item in self.purchased)
 
     def offers(self, catalog):
-        edits = {(e['name'], e['size']): e['price_kopecks'] for e in self.edits}
-        return {
-            name: [Pack(pack.size, price) for pack in packs
-                   if (price := edits.get((name, pack.size), pack.price)) is not None]
-            for name, packs in catalog.items()
-        }
+        edits = {_pack_key(e['name'], e): e['price_kopecks'] for e in self.edits}
+        offers = {}
+        for name, packs in catalog.items():
+            cheapest_by_size = {}
+            for pack in packs:
+                price = edits.get((name, pack.size, pack.url), edits.get((name, pack.size, None), pack.price))
+                if price is None:
+                    continue
+                current = cheapest_by_size.get(pack.size)
+                if current is None or price < current.price:
+                    cheapest_by_size[pack.size] = replace(pack, price=price)
+            offers[name] = list(cheapest_by_size.values())
+        return offers
 
     def revise(self, basket, checked, corrections):
         lines = {item['name']: item for item in basket if item['packs']}
         checked = dict.fromkeys(checked)
         if checked.keys() - lines.keys():
             raise ValueError('В списке уже нет одной из отмеченных покупок.')
-        edits = {(e['name'], e['size']): e for e in self.edits}
+        edits = {_pack_key(e['name'], e): e for e in self.edits}
         prices = {}
         for change in corrections:
-            name, size = change['name'], change['size']
-            if not any(p['size'] == size for p in lines.get(name, {}).get('packs', [])):
+            name, size, url = _pack_key(change['name'], change)
+            if not any(p['size'] == size and (url is None or p.get('url') == url)
+                       for p in lines.get(name, {}).get('packs', [])):
                 raise ValueError('Можно изменить только товар из текущего списка покупок.')
             price = change['price_kopecks']
             if name in checked and price is None:
                 raise ValueError('Отметьте товар как некупленный, если его нет в магазине.')
-            prices[name, size] = price
-            edits[name, size] = change
+            prices[name, size, url] = price
+            edits[name, size, url] = {k: v for k, v in change.items() if k != 'url' or v is not None}
         paid = list(self.purchased)
         for name in checked:
             item = lines[name]
-            packs = [dict(pack, price_kopecks=prices.get((name, pack['size']), pack['price_kopecks']))
+            packs = [dict(pack, price_kopecks=prices.get(_pack_key(name, pack),
+                          prices.get((name, pack['size'], None), pack['price_kopecks'])))
                      for pack in item['packs']]
             cost = sum(pack['price_kopecks'] * pack['count'] for pack in packs)
             paid.append(dict(item, packs=packs, cost_kopecks=cost))

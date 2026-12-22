@@ -2,6 +2,7 @@
 from collections import Counter, defaultdict
 from itertools import product
 from datetime import date
+from dataclasses import replace
 from decimal import Decimal
 from math import isfinite
 from random import Random
@@ -9,7 +10,7 @@ from time import monotonic
 
 from ortools.sat.python import cp_model as cp
 
-from .basket import Pack, basket
+from .basket import basket
 from .catalog import load_packs
 from .cook_times import COOK_MINUTES
 from .shopping import Shopping
@@ -162,10 +163,11 @@ def _plan(db,budget_kopecks,targets,tolerance,excluded,as_of,store,seconds,perio
     appearances = defaultdict(list)
     for flag, variant in choices:
         appearances[variant[0]].append(flag)
-    _different_menu(model, appearances, previous)
+    overlap = _menu_overlap(model, appearances, previous, 1)
     penalty = sum(penalties)
     if weights:
-        penalty = sum(flag * weights[v[0]] for flag, v in choices)
+        random_penalty = sum(flag * weights[v[0]] for flag, v in choices)
+        penalty = overlap * (len(MEALS) * max(weights.values()) + 1) + random_penalty
     if mode == 'quick' and not swap:
         penalty = sum(flag*COOK_MINUTES[v[1]] for flag,v in choices)
     result = _solve(model,cost,penalty,budget_kopecks,deadline,info,
@@ -194,17 +196,22 @@ def _overlap(meals):
             if names.intersection(lunch) and names.intersection(dinner)]
 
 
-def _different_menu(model, appearances, previous):
-    if not previous or previous.keys() - appearances.keys():
-        return
-    differences = []
+def _menu_overlap(model, appearances, previous, period):
+    if not previous:
+        return 0
+    shared = []
     for rid, count in previous.items():
-        differs = model.new_bool_var(f'different_recipe_{rid}')
-        occurrences = sum(appearances[rid])
-        model.add(occurrences != count).only_enforce_if(differs)
-        model.add(occurrences == count).only_enforce_if(differs.Not())
-        differences.append(differs)
-    model.add_bool_or(differences)
+        terms = appearances.get(rid)
+        if not terms:
+            continue
+        occurrences = model.new_int_var(0, period, f'recipe_count_{rid}')
+        model.add(occurrences == sum(terms))
+        reused = model.new_int_var(0, count, f'shared_recipe_{rid}')
+        model.add_min_equality(reused, [occurrences, count])
+        shared.append(reused)
+    overlap = sum(shared)
+    model.add(overlap < sum(previous.values()))
+    return overlap
 
 
 def _week(groups, goal, bounds, packs, units, info, budget, deadline, cap,variety,swap,shopping,stock,fixed,previous,weights):
@@ -240,7 +247,7 @@ def _week(groups, goal, bounds, packs, units, info, budget, deadline, cap,variet
     if cap:
         for occurrences in appearances.values():
             model.add(sum(occurrences)<=cap)
-    _different_menu(model, appearances, previous)
+    overlap = _menu_overlap(model, appearances, previous, 7)
     costs = []
     for name,terms in demand.items():
         limit = 7*max(q for q,_ in terms)
@@ -262,9 +269,22 @@ def _week(groups, goal, bounds, packs, units, info, budget, deadline, cap,variet
         model.add(repeated==sum(conflicts))
         penalty = repeated*(7*4*10000+1)+error
     if weights:
-        penalty = sum(count * sum(weights[v[0]] for v in meals) for count, meals in zip(counts, options))
+        random_penalty = sum(count * sum(weights[v[0]] for v in meals) for count, meals in zip(counts, options))
+        slots = 7 * len(MEALS)
+        random_range = slots * max(weights.values()) + 1
+        variety_range = random_range
+        penalty = random_penalty
+        if variety:
+            used_recipes = []
+            for rid, occurrences in appearances.items():
+                used = model.new_bool_var(f'used_{rid}')
+                model.add(sum(occurrences) >= used)
+                used_recipes.append(used)
+            penalty += (slots - sum(used_recipes)) * random_range
+            variety_range *= slots + 1
         if conflicts:
-            penalty += repeated * (7 * len(MEALS) * max(weights.values()) + 1)
+            penalty += repeated * variety_range
+        penalty += overlap * (8 * variety_range)
     if info['mode'] == 'quick' and not swap:
         penalty = sum(times*sum(COOK_MINUTES[meal[1]] for meal in meals)
                       for times,meals in zip(counts,options))
@@ -402,7 +422,7 @@ def _report(days,packs,units,bounds,budget_kopecks,info,status,model_bill,shoppi
         for variant in day:
             demand.update(variant[3])
     needs = {name: qty-stock[name] for name,qty in demand.items() if qty>stock[name]}
-    lines = basket(needs.items(), {n:[Pack(p.size*2,p.price) for p in packs[n]] for n in needs})
+    lines = basket(needs.items(), {n:[replace(p, size=p.size * 2) for p in packs[n]] for n in needs})
     purchases = {line.product: line for line in lines}
     bill = shopping.paid + sum(line.cost for line in lines)
     if bill>budget_kopecks or (status==cp.OPTIMAL and bill!=model_bill):
@@ -418,7 +438,8 @@ def _report(days,packs,units,bounds,budget_kopecks,info,status,model_bill,shoppi
                          from_purchased=(min(qty,stock[name])-home)/2,
                          leftover=(max(0,stock[name]-qty)+(line.leftover if line else 0))/2,
                          cost_kopecks=line.cost if line else 0,
-                         packs=[dict(size=p.size//2,count=k,price_kopecks=p.price)
+                         packs=[dict(size=p.size//2, count=k, price_kopecks=p.price,
+                                     **({'title': p.title, 'url': p.url} if p.title else {}))
                                 for p,k in (line.packs if line else ())]))
     return dict(info,status='optimal' if status==cp.OPTIMAL else 'feasible',
                 total_kopecks=bill, remaining_kopecks=budget_kopecks-bill,

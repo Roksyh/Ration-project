@@ -34,3 +34,11 @@ class RecipeTests(unittest.TestCase):
                 expected = [float(t.quantize(Decimal('0.01'), rounding=ROUND_HALF_UP)) for t in totals]
                 self.assertEqual(expected, values)
                 self.assertTrue(shopping_list(self.db, [rid], date.today()))
+
+    def test_combinations_have_stable_recipe_ids(self):
+        recipes.load(self.db, combinations=True)
+        first = self.db.execute('SELECT id,name FROM recipes ORDER BY id').fetchall()
+        self.assertEqual(len(first), 80)
+        recipes.load(self.db, combinations=True)
+        self.assertEqual(first, self.db.execute('SELECT id,name FROM recipes ORDER BY id').fetchall())
+        self.assertEqual(self.db.execute('SELECT count(*) FROM recipe_nutrition').fetchone()[0], 80)

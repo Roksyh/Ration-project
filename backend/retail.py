@@ -1,4 +1,4 @@
-"""Import dated store prices and attach the corresponding product names to a plan."""
+"""Import dated store prices and list available snapshots."""
 import argparse
 import csv
 from contextlib import closing
@@ -29,22 +29,6 @@ def snapshots(db):
     ''', (date.today().isoformat(),)) if retailer in STORES]
 
 
-def attach_products(db, plan):
-    if not plan.get('store') or not plan.get('basket'):
-        return plan
-    products = {(name, size): dict(title=title, url=url) for name, size, title, url in db.execute('''
-        SELECT p.name, k.size, s.title, o.url
-        FROM offers o JOIN store_products s USING (retailer, city, branch, package_id, checked_on)
-        JOIN packages k ON k.id=o.package_id JOIN products p ON p.id=k.product_id
-        WHERE o.retailer=? AND o.city=? AND o.branch=? AND o.checked_on=?
-          AND o.status IN ('regular','promo')
-    ''', (*plan['store'], plan['as_of']))}
-    for item in plan['basket']:
-        for pack in item['packs']:
-            pack.update(products[item['name'], pack['size']])
-    return plan
-
-
 def import_offers(db, rows):
     """Load a verified store snapshot without changing reference prices."""
     seen = set()
@@ -66,9 +50,9 @@ def import_offers(db, rows):
                 product = db.execute('SELECT id FROM products WHERE name=?', (ingredient,)).fetchone()
                 if not product:
                     raise ValueError(f'В каталоге нет ингредиента «{ingredient}»')
-                key = (retailer, city, branch, day, ingredient, size)
+                key = (retailer, city, branch, day, ingredient, size, url)
                 if key in seen:
-                    raise ValueError('Повтор фасовки для одного ингредиента, магазина и даты')
+                    raise ValueError('Повтор товара для одного ингредиента, магазина и даты')
                 seen.add(key)
                 db.execute('INSERT OR IGNORE INTO packages(product_id,size) VALUES(?,?)', (*product, size))
                 package, = db.execute('SELECT id FROM packages WHERE product_id=? AND size=?', (*product, size)).fetchone()
@@ -79,6 +63,10 @@ def import_offers(db, rows):
                 db.execute('''INSERT INTO store_products VALUES(?,?,?,?,?,?)
                     ON CONFLICT(retailer,city,branch,package_id,checked_on) DO UPDATE SET title=excluded.title
                 ''', (package, retailer, city, branch, day, title))
+                db.execute('''INSERT INTO sku_offers VALUES(?,?,?,?,?,?,?,?)
+                    ON CONFLICT(retailer,city,branch,package_id,checked_on,url)
+                    DO UPDATE SET title=excluded.title, price_kopecks=excluded.price_kopecks
+                ''', (retailer, city, branch, package, day, url, title, int(price)))
             except (AttributeError, InvalidOperation, KeyError, TypeError, ValueError) as exc:
                 raise ValueError(f'Строка {number}: {exc}') from exc
     return len(seen)

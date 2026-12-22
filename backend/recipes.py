@@ -6,6 +6,7 @@ import json
 from pathlib import Path
 
 from .catalog import connect, shopping_list
+from .recipe_combinations import combination_rows
 
 ROOT = Path(__file__).resolve().parents[1]
 MEALS = dict(breakfast='Завтраки', lunch='Обеды', dinner='Ужины')
@@ -16,12 +17,18 @@ def recipe_rows():
     return json.loads((ROOT / 'recipes.json').read_text('utf-8'))
 
 
-def load(db):
-    rows = recipe_rows()
-    if Counter(r['meal'] for r in rows) != dict.fromkeys(MEALS, 20) or len({r['name'] for r in rows}) != len(rows):
-        raise ValueError('Нужно по 20 разных рецептов на каждый прием пищи')
+def load(db, *, combinations=False):
     products = {name: pid for pid, name in db.execute('SELECT id,name FROM products')}
+    if combinations:
+        rows = [r for r in combination_rows() if r['ingredients'].keys() <= products.keys()]
+    else:
+        rows = recipe_rows()
+        if Counter(r['meal'] for r in rows) != dict.fromkeys(MEALS, 20) or len({r['name'] for r in rows}) != len(rows):
+            raise ValueError('Нужно по 20 разных рецептов на каждый прием пищи')
     with db:
+        existing_names = {name for name, in db.execute('SELECT name FROM recipes')} if combinations else set()
+        if combinations and any(row['name'] not in existing_names for row in rows):
+            db.execute('BEGIN IMMEDIATE')
         for r in rows:
             if not r['ingredients']:
                 raise ValueError(r['name'])

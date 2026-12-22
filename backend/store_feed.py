@@ -132,7 +132,7 @@ def refresh(db, feed):
                     continue
             except InvalidOperation:
                 continue
-            key = row['ingredient'], row['size']
+            key = row['ingredient'], row['size'], row['url']
             if key not in rows or price < Decimal(rows[key]['price_rub']):
                 rows[key] = row
     if not rows:

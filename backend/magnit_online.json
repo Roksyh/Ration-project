@@ -18,6 +18,12 @@
       "url": "https://magnit.ru/catalog/64121-testmmbakaleya?page=5",
       "products": [
         {
+          "ingredient": "Макароны сухие",
+          "size": 450,
+          "url": "https://magnit.ru/product/1000425470-makaronnye_izd_makfa_spagetti_dlinnaya_gruppa_a_450g",
+          "title": "Макароны Makfa Спагетти №16 Группа А 450г"
+        },
+        {
           "ingredient": "Крупа перловая сухая",
           "size": 400,
           "url": "https://magnit.ru/product/1079990058-perlovaya_krupa_uvelka_5pak_kh80g",
@@ -28,6 +34,12 @@
     {
       "url": "https://magnit.ru/catalog/64121-testmmbakaleya?page=2",
       "products": [
+        {
+          "ingredient": "Рис длиннозерный сухой",
+          "size": 500,
+          "url": "https://magnit.ru/product/1000383807-agro_alyans_ris_super_basmati_500g_pach_yuzhriskom_8",
+          "title": "Рис Агро-альянс супер басмати 500г"
+        },
         {
           "ingredient": "Гречка сухая",
           "size": 800,
@@ -295,6 +307,12 @@
       "url": "https://magnit.ru/catalog/64121-testmmbakaleya",
       "products": [
         {
+          "ingredient": "Макароны сухие",
+          "size": 450,
+          "url": "https://magnit.ru/product/1000299639-makarony_gusto_di_roma_spaghettini_spagetti_450g",
+          "title": "Макароны Gusto Di Roma Spaghettini Спагетти 450г"
+        },
+        {
           "ingredient": "Овсяные хлопья",
           "size": 500,
           "url": "https://magnit.ru/product/1349400001-khlopya_ovsyanye_yasno_solnyshko_ekstra_500g",
@@ -355,6 +373,39 @@
       ]
     },
     {
+      "url": "https://magnit.ru/catalog/64121-testmmbakaleya?page=7",
+      "products": [
+        {
+          "ingredient": "Рис длиннозерный сухой",
+          "size": 800,
+          "url": "https://magnit.ru/product/3152910005-ris_dlinnozernyy_2_sort_800g_6",
+          "title": "Рис длиннозерный 800г"
+        }
+      ]
+    },
+    {
+      "url": "https://magnit.ru/product/1000175645-ris_dlinnozernyy_uvelka_proparennyy_5pak_kh80g",
+      "products": [
+        {
+          "ingredient": "Рис длиннозерный сухой",
+          "size": 400,
+          "url": "https://magnit.ru/product/1000175645-ris_dlinnozernyy_uvelka_proparennyy_5pak_kh80g",
+          "title": "Рис Увелка длиннозерный пропаренный 5пак*80г"
+        }
+      ]
+    },
+    {
+      "url": "https://magnit.ru/product/1393100202-ris_dlinnozernyy_uvelka_klassicheskiy_800g",
+      "products": [
+        {
+          "ingredient": "Рис длиннозерный сухой",
+          "size": 800,
+          "url": "https://magnit.ru/product/1393100202-ris_dlinnozernyy_uvelka_klassicheskiy_800g",
+          "title": "Рис длиннозерный Увелка 800г"
+        }
+      ]
+    },
+    {
       "url": "https://magnit.ru/catalog/64199-testmmkonservy",
       "products": [
         {
@@ -380,6 +431,17 @@
           "url": "https://magnit.ru/product/1000325093-fermerskiy_produkt_file_tsypl_broylera_okhl",
           "title": "Филе цыпленка-бройлера Фермерский Продукт",
           "unit": "1.10кг"
+        }
+      ]
+    },
+    {
+      "url": "https://magnit.ru/product/1000233462-file_tsb_okhl_lotok_1_kg_v_lotok_ooo_soyuzptitseprom_5",
+      "products": [
+        {
+          "ingredient": "Куриная грудка",
+          "size": 1000,
+          "url": "https://magnit.ru/product/1000233462-file_tsb_okhl_lotok_1_kg_v_lotok_ooo_soyuzptitseprom_5",
+          "title": "Филе цыпленка-бройлера"
         }
       ]
     },
