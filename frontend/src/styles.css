@@ -437,6 +437,14 @@ input[type=checkbox] { accent-color: var(--forest); width: 17px; height: 17px; m
 .basket-edits .text-button { font-size: 12px; }
 .basket-row .queued-edit { color: #835038; font-weight: 700; }
 .receipt-summary .input-unit { max-width: 220px; }
+.economy-button { margin: 0 10px 16px 0; background: transparent; }
+.plan-comparison { margin-bottom: 12px; }
+.plan-comparison .swap-cost strong { color: var(--forest); }
+.comparison-table { width: 100%; margin-top: 15px; border-collapse: collapse; font-size: 13px; font-variant-numeric: tabular-nums; }
+.comparison-table caption { text-align: left; font-size: 12px; font-weight: 700; margin-bottom: 7px; }
+.comparison-table th, .comparison-table td { border-bottom: 1px solid #ded8c8; padding: 8px 4px; text-align: right; }
+.comparison-table th:first-child { text-align: left; }
+.comparison-table th:last-child, .comparison-table td:last-child { background: #e9ebdd; }
 
 .plan-overview { margin: 0 0 30px; border-block: 1px solid #ded8c8; padding: 18px 0 21px; }
 .plan-overview h3 { margin: 0 0 17px; font-size: 15px; font-weight: 800; }

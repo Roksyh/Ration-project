@@ -24,6 +24,7 @@ class AuthTests(unittest.TestCase):
         params = {'budget': 1500, 'period': 1}
         self.assertEqual(client.post('/api/plan', json=params).status_code, 401)
         self.assertEqual(client.post('/api/swap', json={'plan_id': 'test', 'day': 1, 'meal': 'dinner'}).status_code, 401)
+        self.assertEqual(client.post('/api/compare', json={'plan_id': 'test'}).status_code, 401)
         self.assertEqual(client.post('/api/shopping', json={'plan_id': 'test', 'edits': [
             {'name': 'Молоко', 'size': 900, 'price_kopecks': 10000}
         ]}).status_code, 401)
@@ -45,6 +46,7 @@ class AuthTests(unittest.TestCase):
         foreign = remember({'days': []}, 'two')
         swap = {'plan_id': foreign, 'day': 1, 'meal': 'lunch'}
         self.assertEqual(client.post('/api/swap', json=swap).status_code, 404)
+        self.assertEqual(client.post('/api/compare', json={'plan_id': foreign}).status_code, 404)
         self.assertEqual(client.post('/api/auth/logout', headers={'Origin': 'https://example.org'}).status_code, 403)
         self.assertEqual(client.post('/api/auth/logout').status_code, 200)
         self.assertEqual(client.get('/api/saved').status_code, 401)

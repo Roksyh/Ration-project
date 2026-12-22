@@ -102,6 +102,15 @@ class SavedMenus(unittest.TestCase):
                                  actual_paid + sum(row['cost_kopecks'] for row in proposed['basket']))
                 self.assertEqual(client.get('/api/saved/' + key).json()['plan'], original)
 
+                comparison = client.post('/api/compare', json={'plan_id': preview.json()['plan_id']})
+                self.assertEqual(comparison.status_code, 200)
+                cheaper = comparison.json()['proposed']
+                self.assertLess(cheaper['total_kopecks'], proposed['total_kopecks'])
+                self.assertEqual(cheaper['shopping'], proposed['shopping'])
+                self.assertEqual(cheaper['inputs'], dict(proposed['inputs'], mode='economy'))
+                self.assertEqual(cheaper['as_of'], original['as_of'])
+                self.assertEqual(client.get('/api/saved/' + key).json()['plan'], original)
+
                 request['edits'][0]['price_kopecks'] = None
                 unavailable = client.post('/api/shopping', json=request).json()
                 self.assertIn('proposed', unavailable, unavailable)

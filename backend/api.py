@@ -60,9 +60,12 @@ class ShelfEdit(BaseModel):
     price_kopecks: int | None = Field(gt=0, le=100_000_000)
 
 
-class ShoppingRequest(BaseModel):
+class BasketPlanRequest(BaseModel):
     plan_id: str
     checked: list[str] = Field(default_factory=list, max_length=200)
+
+
+class ShoppingRequest(BasketPlanRequest):
     edits: list[ShelfEdit] = Field(default_factory=list, min_length=1, max_length=200)
 
 
@@ -191,6 +194,28 @@ def replan_shopping(request: ShoppingRequest, owner: str = Depends(require_user)
         return dict(revised, plan_id=None)
     revised['inputs'] = plan['inputs']
     return dict(**describe_change(plan, revised), plan_id=remember(revised, owner))
+
+
+@app.post('/api/compare')
+def compare_plan(request: BasketPlanRequest, owner: str = Depends(require_user)):
+    plan = cached_plan(owner, request.plan_id)
+    if plan is None:
+        raise HTTPException(404, 'Срок действия плана истёк. Рассчитай меню заново.')
+    if plan.get('mode', 'fitness') != 'fitness':
+        raise HTTPException(422, 'Сравнение доступно для рациона в режиме «Фитнес».')
+    with closing(connect(DATABASE)) as db:
+        try:
+            inputs = PlanRequest.model_validate({**plan['inputs'], 'mode': 'economy'})
+            shopping = Shopping.from_plan(plan).revise(plan['basket'], request.checked, [])
+            alternative = run_plan(db, inputs, date.fromisoformat(plan['as_of']), plan['store'], shopping)
+        except (ValueError, ArithmeticError) as exc:
+            raise HTTPException(422, str(exc)) from exc
+    if 'basket' not in alternative:
+        return dict(alternative, plan_id=None)
+    if alternative['total_kopecks'] >= plan['total_kopecks']:
+        return dict(status='no_cheaper_plan', plan_id=None)
+    alternative['inputs'] = inputs.model_dump(mode='json')
+    return dict(**describe_change(plan, alternative), plan_id=remember(alternative, owner))
 
 
 @app.post('/api/swap')
