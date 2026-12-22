@@ -122,6 +122,14 @@ function PlanComparison({ current, alternative }: { current: Plan; alternative: 
   </div>;
 }
 
+function ShoppingProductName({ name, retailer }: { name: string; retailer?: string }) {
+  if (retailer !== 'magnit') return name;
+  return <a className="shopping-product-link" href={`https://magnit.ru/search?term=${encodeURIComponent(name)}`}
+    target="_blank" rel="noreferrer" aria-label={`Найти в Магните: ${name}`}>
+    {name} <span aria-hidden="true">↗</span>
+  </a>;
+}
+
 export function Planner({ account }: { account?: ReactNode }) {
   const signedIn = Boolean(account);
   const [demo, setDemo] = useState<DemoData | null>(null);
@@ -813,7 +821,8 @@ export function Planner({ account }: { account?: ReactNode }) {
                     {item.packs.map(pack => {
                       const edit = shelfEdits.find(change => change.name === item.name && change.size === pack.size && change.url === pack.url);
                       return <div key={pack.size}>
-                        {pack.title && <strong>{pack.title}</strong>}
+                        {(pack.title || plan.store) && <strong><ShoppingProductName
+                          name={pack.title ?? item.name} retailer={plan.store?.[0]} /></strong>}
                         <span>{pack.count} × {format(pack.size)} {units[item.unit]} · {money(pack.price_kopecks)} за упаковку
                           {plan.shopping?.edits.some(correction => correction.name === item.name && correction.size === pack.size &&
                             (correction.url == null || correction.url === pack.url)) && ' · цена с полки'}</span>
@@ -833,7 +842,9 @@ export function Planner({ account }: { account?: ReactNode }) {
               })}</div>
               {plan.shopping && plan.shopping.purchased.length > 0 && <details className="exclude shopping-summary">
                 <summary>Уже куплено <span>{money(plan.paid_kopecks ?? 0)}</span></summary>
-                {plan.shopping.purchased.flatMap((item, index) => item.packs.map(pack => <p key={`${index}-${pack.size}`}>{pack.count} × {pack.title ?? item.name}, {format(pack.size)} {units[item.unit]} · {money(pack.count * pack.price_kopecks)}</p>))}
+                {plan.shopping.purchased.flatMap((item, index) => item.packs.map(pack => <p key={`${index}-${pack.size}`}>
+                  {pack.count} × <ShoppingProductName name={pack.title ?? item.name} retailer={plan.store?.[0]} />, {format(pack.size)} {units[item.unit]} · {money(pack.count * pack.price_kopecks)}
+                </p>))}
               </details>}
               {basket.some(item => !item.packs.length && item.from_home) && <details className="exclude shopping-summary">
                 <summary>Используем из домашних запасов</summary>

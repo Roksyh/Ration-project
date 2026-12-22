@@ -428,6 +428,7 @@ input[type=checkbox] { accent-color: var(--forest); width: 17px; height: 17px; m
 .pantry-row .input-unit input { padding: 8px; font-size: 13px; }
 .shelf-action { align-self: flex-start; margin: 3px 0; font-size: 12px; color: var(--forest); }
 .shelf-action:disabled { opacity: .5; }
+.shopping-product-link { color: inherit; text-decoration: underline; text-underline-offset: 2px; }
 .shopping-summary p { line-height: 1.55; }
 .carry-stock { padding-top: 14px; margin-top: 15px; border-top: 1px solid #e1dbcc; font-size: 13px; }
 .carry-stock p { margin-top: 5px; }
