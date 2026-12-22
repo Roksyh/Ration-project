@@ -1,8 +1,9 @@
 import { useState, type ReactNode } from 'react';
-import { ArrowDownRight, ArrowUpRight, Bookmark, CalendarDays, CircleDollarSign, ClipboardCheck, CookingPot, LayoutGrid, Package, Plus, ShoppingBasket, Target, Utensils } from 'lucide-react';
+import { ArrowDownRight, ArrowUpRight, Bookmark, CalendarDays, CircleDollarSign, ClipboardCheck, CookingPot, LayoutGrid, Package, Plus, ShoppingBasket, Target, TrendingUp, Utensils } from 'lucide-react';
 import { Brand } from './Story';
 import type { Day, Plan } from './Planner';
 import { dateLabel, format, money, mealNames, nutrientLabels, nutrientUnits, units } from './plannerMetrics';
+import { spendingForecast } from './spendingForecast';
 import './dashboard.css';
 
 export type DashboardView = 'overview' | 'plan' | 'tracker' | 'basket' | 'stock' | 'saved';
@@ -103,6 +104,33 @@ function monthLabel(month: string) {
   return new Date(`${month}-01T12:00:00`).toLocaleDateString('ru-RU', { month: 'long', year: 'numeric' });
 }
 
+function MonthlyForecast({ history, today }: { history: CompletedWeek[]; today: Date }) {
+  const forecast = spendingForecast(history, today);
+  return <section className="history-forecast" aria-labelledby="forecast-title">
+    <div className="forecast-heading"><h3 id="forecast-title"><TrendingUp size={17} strokeWidth={1.8} aria-hidden="true" /> Прогноз расходов</h3>
+      {forecast && <span>До конца месяца {forecast.remainingDays} дн.</span>}
+    </div>
+    {forecast ? <>
+      <div className="forecast-totals">
+        <div className="forecast-total"><span>Ожидаемый итог месяца</span><strong>{money(forecast.total)}</strong></div>
+        <div><span>С завтрашнего дня до конца месяца</span><strong>{money(forecast.remaining)}</strong></div>
+        <div><span>Средние расходы за неделю</span><strong>{money(forecast.weeklyAverage)}</strong></div>
+      </div>
+      <div className="forecast-meter" aria-hidden="true">
+        {forecast.total > 0 && <><i className="forecast-recorded" style={{ width: `${forecast.recorded / forecast.total * 100}%` }} />
+          <i className="forecast-unclosed" style={{ width: `${forecast.unclosed / forecast.total * 100}%` }} />
+          <i className="forecast-remaining" style={{ width: `${forecast.remaining / forecast.total * 100}%` }} /></>}
+      </div>
+      <div className="forecast-breakdown">
+        <span><i className="forecast-recorded" /> Учтено в истории <b>{money(forecast.recorded)}</b></span>
+        {forecast.unclosedDays > 0 && <span><i className="forecast-unclosed" /> Оценка незакрытого периода ({forecast.unclosedDays} дн.) <b>{money(forecast.unclosed)}</b></span>}
+        <span><i className="forecast-remaining" /> Ожидается до конца месяца <b>{money(forecast.remaining)}</b></span>
+      </div>
+      <p className="forecast-note">Недель в расчёте — {forecast.sampleSize} (последние завершённые). По чекам — {forecast.receiptCount}, по расчёту — {forecast.sampleSize - forecast.receiptCount}.{forecast.unclosedDays > 0 && ' Незакрытые дни оценены по средним расходам.'}</p>
+    </> : <p className="forecast-note">Заверши первую неделю, чтобы получить прогноз расходов.</p>}
+  </section>;
+}
+
 type HistoryPoint = CompletedWeek & { cost: number; saved: number };
 
 const chartRubles = new Intl.NumberFormat('ru-RU', { notation: 'compact', maximumFractionDigits: 1 });
@@ -194,6 +222,7 @@ function MonthlyHistory({ history, error, retry }: { history: CompletedWeek[] | 
           <div><span>{hasEstimates ? 'Расходы с учётом расчётов' : 'Потрачено'}</span><strong>{money(spent)}</strong><small>{hasEstimates ? `По чекам ${money(receiptSum)} · по расчёту ${money(estimatedSum)}` : 'По чекам'}</small></div>
           <div className={savings < 0 ? 'history-overspent' : 'history-saved'}><span>{savings < 0 ? 'Перерасход' : 'Экономия'}</span><strong>{money(Math.abs(savings))}</strong><small>{hasEstimates ? 'Оценка относительно бюджета' : 'Относительно бюджета'}</small></div>
         </div>
+        {month === currentMonth && <MonthlyForecast history={history} today={today} />}
         {weeks.length ? <><WeeklySpendingChart key={month} weeks={weeks} /><div className="history-table-wrap"><table className="history-table">
           <thead><tr><th scope="col">Неделя</th><th scope="col">Бюджет</th><th scope="col">Расходы</th><th scope="col">Экономия</th></tr></thead>
           <tbody>{weeks.map(week => <tr key={week.id}>
