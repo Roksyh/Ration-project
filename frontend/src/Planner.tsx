@@ -17,6 +17,7 @@ type PreviewKind = 'meal' | 'shopping' | 'economy';
 export type Plan = Partial<Day> & { inputs?: Inputs; mode?: Mode; status: string; as_of: string; prices_stale?: boolean; store?: [string, string, string] | null; days?: Day[]; basket?: BasketItem[]; total_kopecks?: number; remaining_kopecks?: number; minimum_kopecks?: number; shortage_kopecks?: number; missing_prices?: string[]; shopping?: { purchased: BasketItem[]; edits: ShelfEdit[] }; paid_kopecks?: number };
 type Catalog = { products: { id: number; name: string; unit: string }[]; recipes: { id: number; name: string; instructions: string; source_url?: string | null }[]; as_of: string };
 type Response = { plan: Plan; plan_id: string | null };
+type PlannerResult = Response & { nextWeekRevision?: string };
 type Saved = { id: string; title: string; created: string; period: number; total: number };
 type Inputs = { period: 1 | 7; budget: string; targets: string[]; tolerance: string[]; max_repeat: number; variety: boolean; excluded: number[]; mode?: Mode; max_cook_minutes?: number; pantry?: Record<string, string>; store?: Pick<Snapshot, 'retailer' | 'city' | 'branch'> | null };
 type Restored = Response & { plan: Plan & { inputs: Inputs } };
@@ -154,7 +155,7 @@ export function Planner({ account }: { account?: ReactNode }) {
   const [variety, setVariety] = useState(true);
   const [excluded, setExcluded] = useState<number[]>([]);
   const [query, setQuery] = useState('');
-  const [result, setResult] = useState<Response | null>(null);
+  const [result, setResult] = useState<PlannerResult | null>(null);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState('');
   const [dirty, setDirty] = useState(false);
@@ -328,7 +329,7 @@ export function Planner({ account }: { account?: ReactNode }) {
     setBranch(input.store?.branch ?? ''); setUseOnline(!input.store || isOnlineStore(input.store));
   }
 
-  function displayPlan(next: Response) {
+  function displayPlan(next: PlannerResult) {
     setResult(next); setDay(0); setTab(location.hash === '#basket' ? 'basket' : 'menu');
     setChecked([]); setDirty(false); setShelfEdits([]); setReceiptTotal('');
   }
@@ -385,6 +386,7 @@ export function Planner({ account }: { account?: ReactNode }) {
   const trackedRemaining = remainingFromMeals(basket, completedMeals);
   const reviewEstimate = reviewTrackedStock ? trackedRemaining : Object.fromEntries(basket.map(item => [item.name, item.leftover]));
   const nextWeekInputs = week?.next_inputs;
+  const nextWeekReady = Boolean(nextWeekInputs && result?.plan_id && result.nextWeekRevision === week?.revision);
   const availableStock: StockEntry[] = Object.entries(nextWeekInputs?.pantry ?? pantry).flatMap(([name, value]) => {
     const product = catalog?.products.find(item => item.name === name);
     return product && Number(value) > 0 ? [{ name, quantity: Number(value), unit: product.unit }] : [];
@@ -430,13 +432,14 @@ export function Planner({ account }: { account?: ReactNode }) {
     setPreviewKind(kind); setSwap(null); setSwapError(''); setSwapOpen(true); setSwapPending(true);
   }
 
-  async function calculate(nextWeek?: Inputs, reroll = false) {
-    const previousPlanId = reroll || (!nextWeek && canReroll) ? result?.plan_id : undefined;
+  async function calculate(inputOverride?: Inputs, reroll = false) {
+    const previousPlanId = reroll || (!inputOverride && canReroll) ? result?.plan_id : undefined;
+    const nextWeekRevision = inputOverride && !reroll ? week?.revision : nextWeekReady && period === 7 ? result?.nextWeekRevision : undefined;
     planLoadVersion.current++;
     setPending(true); setError('');
     try {
       const store = selectedStore ? { retailer: selectedStore.retailer, city: selectedStore.city, branch: selectedStore.branch } : undefined;
-      const inputs = nextWeek ?? {
+      const inputs = inputOverride ?? {
         period, budget, targets, tolerance: tolerances, max_repeat: Number(repeatLimit), variety, excluded, store,
         mode, max_cook_minutes: mode === 'quick' ? Number(cookLimit) : 50,
         pantry: Object.fromEntries(homeStock.filter(([, amount]) => Number(amount) > 0)),
@@ -445,9 +448,9 @@ export function Planner({ account }: { account?: ReactNode }) {
         ...inputs, previous_plan_id: previousPlanId,
       });
       if (!next) throw new Error('Готовый пример пока недоступен.');
-      if (!next.plan_id && (previousPlanId || (!nextWeek && savedId))) { setError(statusText(next.plan)); return; }
-      displayPlan(next); setModified((!nextWeek || reroll) && Boolean(savedId));
-      if (signedIn && next.plan_id && view === 'plan') location.hash = 'overview';
+      if (!next.plan_id && (previousPlanId || (!inputOverride && savedId))) { setError(statusText(next.plan)); return; }
+      displayPlan({ ...next, nextWeekRevision }); setModified((!inputOverride || reroll) && Boolean(savedId));
+      if (signedIn && next.plan_id && view === 'plan' && !nextWeekRevision) location.hash = 'overview';
       else requestAnimationFrame(() => resultRef.current?.scrollIntoView({ block: innerWidth < 850 ? 'start' : 'nearest' }));
     } catch (reason) { setError(reason instanceof Error ? reason.message : 'Не удалось рассчитать меню.'); }
     finally { setPending(false); }
@@ -586,9 +589,12 @@ export function Planner({ account }: { account?: ReactNode }) {
   }
 
   function planNextWeek() {
-    if (!nextWeekInputs || pending || weekBusy) return;
+    if (!nextWeekInputs || pending || weekBusy || saving || swapPending) return;
     fillInputs(nextWeekInputs);
+    setOpenPantryRequested(false);
+    setError(''); setWeekError(''); setResult(null);
     setSavedId(''); setSavedTitle(''); setModified(false);
+    location.hash = 'planner';
     void calculate(nextWeekInputs);
   }
 
@@ -605,7 +611,7 @@ export function Planner({ account }: { account?: ReactNode }) {
       setReceiptTotal('');
     }
     setModified(Boolean(savedId));
-    setResult({ plan: swap.proposed, plan_id: swap.plan_id }); setSwapOpen(false); setSwap(null); setChecked([]);
+    setResult({ plan: swap.proposed, plan_id: swap.plan_id, nextWeekRevision: result?.nextWeekRevision }); setSwapOpen(false); setSwap(null); setChecked([]);
     setShelfEdits([]);
   }
 
@@ -628,10 +634,15 @@ export function Planner({ account }: { account?: ReactNode }) {
       <button type="button" className="nav-cta" disabled={weekBusy || pending || saving || swapPending || (currentWeek && (dirty || shelfEdits.length > 0))}
         onClick={currentWeek ? reviewStock : openCurrentWeek}>{currentWeek ? 'Завершить неделю' : 'Открыть неделю'} <Arrow /></button>
     </div>}
-    {nextWeekInputs && <div className="week-banner">
+    {nextWeekReady ? <div className="week-banner">
+      <div><strong>Рацион на следующую неделю готов</strong><p>Запасы учтены. Нажми «Начать неделю», когда будешь готов вести трекер.</p></div>
+      {view !== 'plan' && <a className="nav-cta" href="#planner">Открыть рацион <Arrow /></a>}
+    </div> : nextWeekInputs && <div className="week-banner">
       <div><strong>Запасы на следующую неделю</strong><p>{Object.keys(nextWeekInputs.pantry ?? {}).length > 0
         ? `Сохранено позиций ${Object.keys(nextWeekInputs.pantry ?? {}).length}` : 'Все продукты из предыдущей недели использованы.'}</p></div>
-      <button type="button" className="nav-cta" disabled={weekBusy || pending || saving || swapPending} onClick={planNextWeek}>Собрать следующую неделю <Arrow /></button>
+      <button type="button" className="nav-cta" disabled={weekBusy || pending || saving || swapPending} onClick={planNextWeek}>
+        {pending ? 'Собираем рацион…' : 'Собрать следующую неделю'} <Arrow />
+      </button>
     </div>}
   </>;
 
