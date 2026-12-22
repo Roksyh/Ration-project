@@ -101,12 +101,76 @@ function monthLabel(month: string) {
   return new Date(`${month}-01T12:00:00`).toLocaleDateString('ru-RU', { month: 'long', year: 'numeric' });
 }
 
+type HistoryPoint = CompletedWeek & { cost: number; saved: number };
+
+const chartRubles = new Intl.NumberFormat('ru-RU', { notation: 'compact', maximumFractionDigits: 1 });
+
+function WeeklySpendingChart({ weeks }: { weeks: HistoryPoint[] }) {
+  const [selectedId, setSelectedId] = useState<string>();
+  const chronological = [...weeks].reverse();
+  const selected = chronological.find(week => week.id === selectedId) ?? chronological[chronological.length - 1];
+  const highest = Math.max(100, ...weeks.flatMap(week => [week.cost, week.saved]));
+  const lowest = Math.min(0, ...weeks.map(week => week.saved));
+  const roughStep = Math.max(highest, -lowest) / 4;
+  const magnitude = 10 ** Math.floor(Math.log10(roughStep));
+  const step = Math.max(100, Math.ceil(roughStep / magnitude) * magnitude);
+  const upper = Math.ceil(highest / step) * step;
+  const lower = Math.floor(lowest / step) * step;
+  const range = upper - lower;
+  const position = (value: number) => (value - lower) / range * 100;
+  const ticks = Array.from({ length: Math.round(range / step) + 1 }, (_, index) => lower + index * step);
+
+  function bar(value: number, kind: string) {
+    return <span aria-hidden="true" className={`history-chart-bar ${kind}`} style={{
+      bottom: `${position(Math.min(0, value))}%`, height: `${Math.abs(value) / range * 100}%`,
+    }} />;
+  }
+
+  return <section className="history-chart" aria-labelledby="history-chart-title">
+    <div className="history-chart-heading"><h3 id="history-chart-title">Динамика по неделям</h3>
+      <div className="history-chart-legend">
+        <span><i className="history-legend-expense" />Расходы</span><span><i className="history-legend-saving" />Экономия</span>
+        {lowest < 0 && <span><i className="history-legend-overrun" />Перерасход</span>}
+      </div>
+    </div>
+    <div className="history-chart-scroll">
+      <div className="history-chart-plot" style={{ minWidth: `${chronological.length * 86 + 56}px` }}>
+        <div className="history-chart-axis" aria-hidden="true">
+          {ticks.map(value => <span key={value} style={{ bottom: `${position(value)}%` }}>{chartRubles.format(value / 100)} ₽</span>)}
+        </div>
+        <div className="history-chart-area">
+          <div className="history-chart-grid" aria-hidden="true">{ticks.map(value => <i key={value} className={value === 0 ? 'history-chart-zero' : ''} style={{ bottom: `${position(value)}%` }} />)}</div>
+          <div className="history-chart-columns" style={{ gridTemplateColumns: `repeat(${chronological.length}, minmax(0, 1fr))` }}>
+            {chronological.map((week, index) => <button key={week.id} type="button" className={`history-chart-week ${week.receipt_kopecks === null ? 'history-chart-estimated' : ''}`}
+              aria-pressed={week.id === selected.id} aria-label={`Неделя ${index + 1}, ${dateLabel(week.finished_on)}, расходы ${money(week.cost)}, ${week.saved < 0 ? 'перерасход' : 'экономия'} ${money(Math.abs(week.saved))}, ${week.receipt_kopecks === null ? 'по расчёту' : 'по чеку'}`}
+              onClick={() => setSelectedId(week.id)}>
+              {bar(week.cost, 'history-chart-expense')}{bar(week.saved, week.saved < 0 ? 'history-chart-overrun' : 'history-chart-saving')}
+            </button>)}
+          </div>
+        </div>
+        <div className="history-chart-labels" aria-hidden="true" style={{ gridTemplateColumns: `repeat(${chronological.length}, minmax(0, 1fr))` }}>
+          {chronological.map((week, index) => <span key={week.id}><b>Неделя {index + 1}</b><small>{dateLabel(week.finished_on).slice(0, 5)}</small></span>)}
+        </div>
+      </div>
+    </div>
+    <div className="history-chart-detail" aria-live="polite">
+      <div><b>{dateLabel(selected.started_on)} – {dateLabel(selected.finished_on)}</b><small>{selected.receipt_kopecks === null ? 'По расчёту' : 'По чеку'}</small></div>
+      <div><small>Расходы</small><b>{money(selected.cost)}</b></div>
+      <div className={selected.saved < 0 ? 'history-overspent' : 'history-saved'}><small>{selected.saved < 0 ? 'Перерасход' : 'Экономия'}</small><b>{money(Math.abs(selected.saved))}</b></div>
+    </div>
+    {weeks.some(week => week.receipt_kopecks === null) && <p className="history-chart-note">Штриховка — стоимость по расчёту.</p>}
+  </section>;
+}
+
 function MonthlyHistory({ history, error, retry }: { history: CompletedWeek[] | undefined; error: string; retry: () => void }) {
   const today = new Date();
   const currentMonth = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}`;
   const [month, setMonth] = useState(currentMonth);
   const months = [...new Set([currentMonth, ...(history ?? []).map(week => week.finished_on.slice(0, 7))])].sort().reverse();
-  const weeks = (history ?? []).filter(week => week.finished_on.startsWith(month));
+  const weeks = (history ?? []).filter(week => week.finished_on.startsWith(month)).map(week => {
+    const cost = week.receipt_kopecks ?? week.planned_kopecks;
+    return { ...week, cost, saved: week.budget_kopecks - cost };
+  });
   const budget = weeks.reduce((sum, week) => sum + week.budget_kopecks, 0);
   const confirmed = weeks.filter(week => week.receipt_kopecks !== null);
   const receiptSum = confirmed.reduce((sum, week) => sum + (week.receipt_kopecks ?? 0), 0);
@@ -128,18 +192,14 @@ function MonthlyHistory({ history, error, retry }: { history: CompletedWeek[] | 
           <div><span>{hasEstimates ? 'Расходы с учётом расчётов' : 'Потрачено'}</span><strong>{money(spent)}</strong><small>{hasEstimates ? `По чекам ${money(receiptSum)} · по расчёту ${money(estimatedSum)}` : 'По чекам'}</small></div>
           <div className={savings < 0 ? 'history-overspent' : 'history-saved'}><span>{savings < 0 ? 'Перерасход' : 'Экономия'}</span><strong>{money(Math.abs(savings))}</strong><small>{hasEstimates ? 'Оценка относительно бюджета' : 'Относительно бюджета'}</small></div>
         </div>
-        {weeks.length ? <div className="history-table-wrap"><table className="history-table">
+        {weeks.length ? <><WeeklySpendingChart key={month} weeks={weeks} /><div className="history-table-wrap"><table className="history-table">
           <thead><tr><th scope="col">Неделя</th><th scope="col">Бюджет</th><th scope="col">Расходы</th><th scope="col">Экономия</th></tr></thead>
-          <tbody>{weeks.map(week => {
-            const cost = week.receipt_kopecks ?? week.planned_kopecks;
-            const saved = week.budget_kopecks - cost;
-            return <tr key={week.id}>
+          <tbody>{weeks.map(week => <tr key={week.id}>
               <th scope="row"><span>{dateLabel(week.started_on)} – {dateLabel(week.finished_on)}</span><small>{week.receipt_kopecks === null ? 'По расчёту' : 'По чеку'}</small></th>
-              <td>{money(week.budget_kopecks)}</td><td>{money(cost)}</td>
-              <td className={saved < 0 ? 'history-overspent' : 'history-saved'}>{saved < 0 ? '−' : '+'}{money(Math.abs(saved))}</td>
-            </tr>;
-          })}</tbody>
-        </table></div> : <p className="dashboard-empty-copy history-empty">Здесь появится история расходов после завершения первой недели в этом месяце.</p>}
+              <td>{money(week.budget_kopecks)}</td><td>{money(week.cost)}</td>
+              <td className={week.saved < 0 ? 'history-overspent' : 'history-saved'}>{week.saved < 0 ? '−' : '+'}{money(Math.abs(week.saved))}</td>
+            </tr>)}</tbody>
+        </table></div></> : <p className="dashboard-empty-copy history-empty">Здесь появится история расходов после завершения первой недели в этом месяце.</p>}
       </>}
   </section>;
 }
