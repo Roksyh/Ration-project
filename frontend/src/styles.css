@@ -432,6 +432,14 @@ input[type=checkbox] { accent-color: var(--forest); width: 17px; height: 17px; m
 .shopping-summary p { line-height: 1.55; }
 .carry-stock { padding-top: 14px; margin-top: 15px; border-top: 1px solid #e1dbcc; font-size: 13px; }
 .carry-stock p { margin-top: 5px; }
+.week-banner { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 20px; margin: 0 0 22px; padding: 14px 0; border-block: 1px solid #ded8c8; }
+.week-banner strong { font-size: 15px; }
+.week-banner p { margin: 4px 0 0; color: #64705e; font-size: 12px; }
+.week-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-bottom: 15px; }
+.week-actions > span { color: #53613d; font-size: 12px; font-weight: 700; }
+.week-actions button, .week-banner button { background: transparent; }
+.week-stock-row { display: grid; grid-template-columns: minmax(0, 1fr) 115px; gap: 10px; align-items: center; padding: 7px 0; border-bottom: 1px solid #ded8c8; font-size: 13px; }
+.week-stock-row .input-unit input { padding: 7px; font-size: 13px; }
 .basket-edits { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; margin: 0 0 10px; }
 .basket-edits .pill { font-size: 13px; }
 .basket-edits .text-button { font-size: 12px; }

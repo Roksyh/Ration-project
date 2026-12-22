@@ -16,6 +16,8 @@ type Response = { plan: Plan; plan_id: string | null };
 type Saved = { id: string; title: string; created: string; period: number; total: number };
 type Inputs = { period: 1 | 7; budget: string; targets: string[]; tolerance: string[]; max_repeat: number; variety: boolean; excluded: number[]; mode?: Mode; max_cook_minutes?: number; pantry?: Record<string, string>; store?: Pick<Snapshot, 'retailer' | 'city' | 'branch'> | null };
 type Restored = Response & { plan: Plan & { inputs: Inputs } };
+type WeekProgress = { revision: string; started_on: string | null; active: boolean; next_inputs: Inputs | null };
+type RestoredWeek = Restored & { week: WeekProgress };
 type Swap = { status: string; plan_id: string | null; proposed?: Plan; changes?: { day: number; meal: MealType; before: Meal; after: Meal }[]; package_changes?: { name: string; unit: string; size: number; delta: number }[]; nutrition_changes?: { day: number; before: Nutrients; after: Nutrients }[]; delta_kopecks?: number; old_kopecks?: number; new_kopecks?: number };
 type Snapshot = { retailer: string; city: string; branch: string; checked_on: string | null; online?: boolean };
 type StoreCatalog = { retailers: { code: string; name: string }[]; snapshots: Snapshot[] };
@@ -175,6 +177,7 @@ export function Planner({ account }: { account?: ReactNode }) {
   const [mode, setMode] = useState<Mode>('fitness');
   const [cookLimit, setCookLimit] = useState('50');
   const [pantry, setPantry] = useState<Record<string, string>>(readPantry);
+  const [pantryIsLocal, setPantryIsLocal] = useState(true);
   const pantryRef = useRef<HTMLDetailsElement>(null);
   const [targets, setTargets] = useState(['2200', '120', '80', '250']);
   const [tolerances, setTolerances] = useState(['5', '5', '5', '5']);
@@ -213,12 +216,17 @@ export function Planner({ account }: { account?: ReactNode }) {
   const [action, setAction] = useState<{ item: Saved; kind: 'rename' | 'delete' } | null>(null);
   const [newName, setNewName] = useState('');
   const [saveError, setSaveError] = useState('');
+  const [week, setWeek] = useState<WeekProgress | null>();
+  const [trackedWeek, setTrackedWeek] = useState<{ revision: string; planId: string }>();
+  const [weekBusy, setWeekBusy] = useState(false);
+  const [weekError, setWeekError] = useState('');
+  const [stockReview, setStockReview] = useState<Record<string, string> | null>(null);
 
   useEffect(() => {
-    if (!demoMode) {
+    if (!demoMode && pantryIsLocal) {
       try { localStorage.setItem(pantryKey, JSON.stringify(pantry)); } catch { /* Storage is optional. */ }
     }
-  }, [pantry]);
+  }, [pantry, pantryIsLocal]);
 
   useEffect(() => {
     const change = () => {
@@ -237,6 +245,14 @@ export function Planner({ account }: { account?: ReactNode }) {
       .catch(() => { if (active) setLibraryError('Не удалось загрузить рационы. Обнови страницу.'); });
     return () => { active = false; };
   }, [library, signedIn]);
+
+  useEffect(() => {
+    if (!signedIn || demoMode) return;
+    let active = true;
+    api<WeekProgress | null>('/api/week').then(data => { if (active) setWeek(data); })
+      .catch(() => { if (active) setWeekError('Не удалось загрузить текущую неделю.'); });
+    return () => { active = false; };
+  }, [signedIn]);
 
   async function save(event: FormEvent) {
     event.preventDefault();
@@ -285,20 +301,28 @@ export function Planner({ account }: { account?: ReactNode }) {
     finally { setSaving(false); }
   }
 
+  function fillInputs(input: Inputs) {
+    setPeriod(input.period); setBudget(String(input.budget)); setTargets(input.targets.map(String));
+    setTolerances(input.tolerance.map(String)); setRepeat(String(input.max_repeat));
+    setVariety(input.variety); setExcluded(input.excluded); setQuery('');
+    setMode(input.mode ?? 'fitness'); setCookLimit(String(input.max_cook_minutes ?? 50)); setPantry(input.pantry ?? {});
+    setPantryIsLocal(false);
+    setRetailer(input.store?.retailer ?? 'magnit'); setCity(input.store?.city ?? '');
+    setBranch(input.store?.branch ?? ''); setUseOnline(!input.store || isOnlineStore(input.store));
+  }
+
+  function displayPlan(next: Response) {
+    setResult(next); setDay(0); setTab(next.plan.store && next.plan.basket ? 'basket' : 'menu');
+    setChecked([]); setDirty(false); setShelfEdits([]); setReceiptTotal('');
+  }
+
   async function restore(item: Saved) {
     setOpening(true); setLibraryError('');
     try {
       const next = await api<Restored>('/api/saved/' + item.id);
       if (location.hash !== '#saved') return;
-      const input = next.plan.inputs;
-      setPeriod(input.period); setBudget(String(input.budget)); setTargets(input.targets.map(String));
-      setTolerances(input.tolerance.map(String)); setRepeat(String(input.max_repeat));
-      setVariety(input.variety); setExcluded(input.excluded); setQuery('');
-      setMode(input.mode ?? 'fitness'); setCookLimit(String(input.max_cook_minutes ?? 50)); setPantry(input.pantry ?? {});
-      setRetailer(input.store?.retailer ?? 'magnit'); setCity(input.store?.city ?? '');
-      setBranch(input.store?.branch ?? ''); setUseOnline(!input.store || isOnlineStore(input.store));
-      setResult(next); setDay(0); setTab(next.plan.store ? 'basket' : 'menu'); setChecked([]); setDirty(false);
-      setShelfEdits([]); setReceiptTotal('');
+      fillInputs(next.plan.inputs);
+      displayPlan(next);
       setError(''); setSavedTitle(item.title); setSavedId(item.id); setModified(false);
       location.hash = 'planner';
     } catch { setLibraryError('Не удалось открыть рацион. Попробуй ещё раз.'); }
@@ -335,6 +359,9 @@ export function Planner({ account }: { account?: ReactNode }) {
   const selectedRecipe = recipe && catalog?.recipes.find(r => r.id === recipe.recipe_id);
   const basket = plan?.basket ?? [];
   const toBuy = basket.filter(item => item.packs.length > 0);
+  const currentWeek = Boolean(trackedWeek && week?.active &&
+    trackedWeek.revision === week.revision && trackedWeek.planId === result?.plan_id);
+  const nextWeekInputs = week?.next_inputs;
   const homeStock = Object.entries(pantry).filter(([name]) => catalog?.products.some(product => product.name === name));
   const previewTitle = previewTitles[previewKind];
   const actualTotal = Math.round(Number(receiptTotal) * 100);
@@ -346,7 +373,7 @@ export function Planner({ account }: { account?: ReactNode }) {
 
   function submitPlan(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (saving || pending || swapPending || (!demoMode && !selectedStore)) return;
+    if (saving || pending || swapPending || weekBusy || (!demoMode && !selectedStore)) return;
     void calculate();
   }
 
@@ -354,19 +381,18 @@ export function Planner({ account }: { account?: ReactNode }) {
     setPreviewKind(kind); setSwap(null); setSwapError(''); setSwapOpen(true); setSwapPending(true);
   }
 
-  async function calculate() {
+  async function calculate(nextWeek?: Inputs) {
     setPending(true); setError('');
     try {
       const store = selectedStore ? { retailer: selectedStore.retailer, city: selectedStore.city, branch: selectedStore.branch } : undefined;
-      const next = demoMode ? demo?.plans[period] : await api<Response>('/api/plan', {
+      const next = demoMode ? demo?.plans[period] : await api<Response>('/api/plan', nextWeek ?? {
         period, budget, targets, tolerance: tolerances, max_repeat: Number(repeatLimit), variety, excluded, store,
         mode, max_cook_minutes: mode === 'quick' ? Number(cookLimit) : 50,
         pantry: Object.fromEntries(homeStock.filter(([, amount]) => Number(amount) > 0)),
       });
       if (!next) throw new Error('Готовый пример пока недоступен.');
-      if (savedId && !next.plan_id) { setError(statusText(next.plan)); return; }
-      setResult(next); setModified(Boolean(savedId)); setDay(0); setTab(next.plan.store && next.plan.basket ? 'basket' : 'menu'); setChecked([]); setDirty(false);
-      setShelfEdits([]); setReceiptTotal('');
+      if (!nextWeek && savedId && !next.plan_id) { setError(statusText(next.plan)); return; }
+      displayPlan(next); setModified(!nextWeek && Boolean(savedId));
       requestAnimationFrame(() => resultRef.current?.scrollIntoView({ block: innerWidth < 850 ? 'start' : 'nearest' }));
     } catch (reason) { setError(reason instanceof Error ? reason.message : 'Не удалось рассчитать меню.'); }
     finally { setPending(false); }
@@ -429,8 +455,70 @@ export function Planner({ account }: { account?: ReactNode }) {
     }
   }
 
-  function acceptSwap() {
+  async function persistWeek(planId: string) {
+    const updated = await api<WeekProgress>('/api/week', { plan_id: planId, revision: week?.revision ?? null }, 'PUT');
+    setWeek(updated);
+    setTrackedWeek({ revision: updated.revision, planId });
+  }
+
+  async function startWeek() {
+    if (!result?.plan_id || weekBusy || pending) return;
+    setWeekBusy(true); setWeekError('');
+    try { await persistWeek(result.plan_id); }
+    catch (e) { setWeekError(e instanceof Error ? e.message : 'Не удалось сохранить неделю.'); }
+    finally { setWeekBusy(false); }
+  }
+
+  async function openCurrentWeek() {
+    if (weekBusy || pending) return;
+    setWeekBusy(true); setWeekError('');
+    try {
+      const next = await api<RestoredWeek>('/api/week/plan');
+      setWeek(next.week);
+      if (next.plan_id) setTrackedWeek({ revision: next.week.revision, planId: next.plan_id });
+      fillInputs(next.plan.inputs);
+      displayPlan(next);
+      setSavedId(''); setSavedTitle(''); setModified(false); setError('');
+    } catch (e) { setWeekError(e instanceof Error ? e.message : 'Не удалось открыть текущую неделю.'); }
+    finally { setWeekBusy(false); }
+  }
+
+  function reviewStock() {
+    setWeekError('');
+    setStockReview(Object.fromEntries(basket.map(item => [item.name, String(item.leftover)])));
+  }
+
+  async function finishWeek(event: FormEvent) {
+    event.preventDefault();
+    if (!currentWeek || !week || !stockReview || weekBusy) return;
+    setWeekBusy(true); setWeekError('');
+    try {
+      const next = await api<WeekProgress>('/api/week/finish', {
+        revision: week.revision,
+        pantry: Object.fromEntries(Object.entries(stockReview).filter(([, amount]) => Number(amount) > 0)),
+      });
+      setWeek(next); setTrackedWeek(undefined); setStockReview(null); setResult(null);
+      setSavedId(''); setSavedTitle(''); setModified(false);
+      window.scrollTo(0, 0);
+    } catch (e) { setWeekError(e instanceof Error ? e.message : 'Не удалось завершить неделю.'); }
+    finally { setWeekBusy(false); }
+  }
+
+  function planNextWeek() {
+    if (!nextWeekInputs || pending || weekBusy) return;
+    fillInputs(nextWeekInputs);
+    setSavedId(''); setSavedTitle(''); setModified(false);
+    void calculate(nextWeekInputs);
+  }
+
+  async function acceptSwap() {
     if (!swap?.proposed || !swap.plan_id) return;
+    if (currentWeek) {
+      setWeekBusy(true);
+      try { await persistWeek(swap.plan_id); }
+      catch (e) { setSwapError(e instanceof Error ? e.message : 'Не удалось обновить текущую неделю.'); return; }
+      finally { setWeekBusy(false); }
+    }
     if (previewKind === 'economy') {
       setMode('economy');
       setReceiptTotal('');
@@ -438,6 +526,18 @@ export function Planner({ account }: { account?: ReactNode }) {
     setModified(Boolean(savedId));
     setResult({ plan: swap.proposed, plan_id: swap.plan_id }); setSwapOpen(false); setSwap(null); setChecked([]);
     setShelfEdits([]);
+  }
+
+  function stockFields(items: BasketItem[]) {
+    return items.map(item => <label className="week-stock-row" key={item.name}>
+      <span>{item.name}</span>
+      <span className="input-unit"><input type="number" min="0" max="100000" step={item.unit === 'pc' ? '1' : '0.5'}
+        aria-label={`Осталось: ${item.name}`} value={stockReview?.[item.name] ?? ''}
+        onChange={event => {
+          const amount = event.target.value;
+          setStockReview(old => old && ({ ...old, [item.name]: amount }));
+        }} /><span>{units[item.unit]}</span></span>
+    </label>);
   }
 
   return <main className="planner" id="planner">
@@ -469,13 +569,23 @@ export function Planner({ account }: { account?: ReactNode }) {
     </section> :
     <div className="planner-shell">
       <div className="planner-heading"><div><p className="eyebrow"><span /> Планировщик питания</p><h2>Собери свой <em>рацион.</em></h2></div><p>{demoMode ? 'Открой готовый пример расчёта на день или неделю.' : 'Выбери магазин и бюджет. В покупках будут конкретные товары, фасовки и ссылки на каталог.'}</p></div>
+      {weekError && !stockReview && <p className="notice error" role="alert">{weekError}</p>}
+      {week?.active && !currentWeek && <div className="week-banner">
+        <div><strong>Текущая неделя</strong>{week.started_on && <p>Начата {dateLabel(week.started_on)}</p>}</div>
+        <button type="button" className="nav-cta" disabled={weekBusy || pending || saving || swapPending} onClick={openCurrentWeek}>Открыть неделю <Arrow /></button>
+      </div>}
+      {nextWeekInputs && <div className="week-banner">
+        <div><strong>Запасы на следующую неделю</strong><p>{Object.keys(nextWeekInputs.pantry ?? {}).length > 0
+          ? `Сохранено позиций ${Object.keys(nextWeekInputs.pantry ?? {}).length}` : 'Все продукты из предыдущей недели использованы.'}</p></div>
+        <button type="button" className="nav-cta" disabled={weekBusy || pending || saving || swapPending} onClick={planNextWeek}>Собрать следующую неделю <Arrow /></button>
+      </div>}
       {signedIn && !pending && plan?.basket && days.length > 0 &&
         <PlanOverview plan={plan} days={days} actual={receiptTotal === '' ? null : actualTotal} />}
       <div className="workspace">
         <form className="settings" onSubmit={submitPlan}>
           {demoMode && <div className="notice" role="status">Демонстрационная версия. Примеры рассчитаны алгоритмом RationOpt. Для изменения параметров и последовательных замен нужен запущенный сервер.</div>}
           {demoMode && catalogError && <p className="notice error">{catalogError} <button type="button" className="text-button" onClick={loadCatalog}>Повторить</button></p>}
-          <fieldset disabled={saving || pending || swapPending}>
+          <fieldset disabled={saving || pending || swapPending || weekBusy}>
             <h3>Параметры</h3>
             <label className="field-label" htmlFor="budget">Бюджет на весь период</label>
             <div className="input-unit"><input id="budget" readOnly={demoMode} type="number" min=".01" max="100000000" step="0.01" required value={budget} onChange={e => { setBudget(e.target.value); markDirty(); }} /><span>₽</span></div>
@@ -537,7 +647,7 @@ export function Planner({ account }: { account?: ReactNode }) {
             {!demoMode && <details className="exclude"><summary>Исключить продукты <span>{excluded.length > 0 ? `${excluded.length} выбрано` : '+'}</span></summary>{catalogError ? <p>{catalogError} <button type="button" className="text-button" onClick={loadCatalog}>Повторить</button></p> : <><input className="search" type="search" placeholder="Поиск продуктов" value={query} onChange={e => setQuery(e.target.value)} /><div className="product-list">{products.map(product => <label key={product.id} className="check-label"><input type="checkbox" checked={excluded.includes(product.id)} onChange={e => { setExcluded(old => e.target.checked ? [...old, product.id] : old.filter(id => id !== product.id)); markDirty(); }} /> {product.name}</label>)}{products.length === 0 && <p>{catalog ? 'Ничего не найдено' : 'Загружаем каталог…'}</p>}</div></>}</details>}
             </details>
           </fieldset>
-          <button type="submit" className="pill primary calculate" disabled={saving || pending || swapPending || (demoMode ? !demo : !selectedStore)}>{pending ? 'Рассчитываем меню…' : demoMode ? 'Показать пример' : 'Составить рацион'} {pending ? <span className="spinner" /> : <Arrow />}</button>
+          <button type="submit" className="pill primary calculate" disabled={saving || pending || swapPending || weekBusy || (demoMode ? !demo : !selectedStore)}>{pending ? 'Рассчитываем меню…' : demoMode ? 'Показать пример' : 'Составить рацион'} {pending ? <span className="spinner" /> : <Arrow />}</button>
           {!demoMode && !onlineMode && !selectedStore && <button type="button" className="text-button store-switch" onClick={() => { setRetailer('magnit'); setUseOnline(true); setBranch(''); markDirty(); }}>Выбрать онлайн-каталог Магнита</button>}
           {demoMode && <p className="settings-note">Цены ориентировочные{catalog ? ` · ${dateLabel(catalog.as_of)}` : ''}.</p>}
         </form>
@@ -546,6 +656,11 @@ export function Planner({ account }: { account?: ReactNode }) {
           {pending ? <div className="result-empty"><span className="large-spinner" /><h3>Собираем рацион</h3><p>Проверяем цены каталога и подбираем блюда в пределах бюджета.</p></div> : !plan ? <div className="result-empty"><img src={`${base}images/meals.webp`} alt="Пример блюд на день" /><h3>{demoMode ? 'Пример рациона' : 'Твой план — здесь'}</h3><p>{demoMode ? 'Выбери период, чтобы посмотреть меню, рецепты и список продуктов.' : 'После расчёта появятся меню, дневные показатели и единый список продуктов.'}</p></div> : !plan.basket || !currentDay ? <div className="result-empty result-failed" role="status"><span className="status-icon">!</span><h3>Пока нет подходящего плана</h3><p>{statusText(plan)}</p>{plan.mode === 'quick' && <p>Попробуй увеличить время на одно блюдо.</p>}{plan.missing_prices && plan.missing_prices.length > 0 && <p>Нет цен: {plan.missing_prices.join(', ')}.</p>}</div> : <>
             {dirty && <div className="notice" role="status">{demoMode ? 'Выбран другой период. Покажи пример заново, чтобы обновить меню.' : 'Параметры изменились. Рассчитай меню заново, чтобы обновить результат.'}</div>}
             <div className="result-top"><div><p className="result-label">{demoMode && 'Пример · '}{plan.store ? `${storeOptions.find(shop => shop.code === plan.store?.[0])?.name ?? plan.store[0]} · ${plan.store[1]}` : demoMode ? (plan.status === 'optimal' ? 'Оптимальный вариант' : 'Допустимый вариант') : 'Справочные цены RationOpt'}{!demoMode && plan.mode && ` · ${modes[plan.mode].label}`}</p><h3>{days.length === 7 ? 'Меню на неделю' : 'Меню на день'}</h3></div><div className="bill"><span>{plan.store ? 'Общий чек' : 'Ориентировочная стоимость'}</span><strong>{money(plan.total_kopecks ?? 0)}</strong><small>Остаток бюджета {money(plan.remaining_kopecks ?? 0)}</small></div></div>
+            {!demoMode && result?.plan_id && days.length === 7 && week !== undefined && <div className="week-actions">
+              {currentWeek && <span>Текущая неделя</span>}
+              <button type="button" className="nav-cta" disabled={dirty || saving || swapPending || weekBusy || shelfEdits.length > 0}
+                onClick={currentWeek ? reviewStock : startWeek}>{currentWeek ? 'Завершить неделю' : week?.active ? 'Обновить текущую неделю' : 'Начать неделю'}</button>
+            </div>}
             {!demoMode && result?.plan_id && (plan.mode ?? 'fitness') === 'fitness' &&
               <button type="button" className="nav-cta economy-button" disabled={dirty || saving || swapPending || shelfEdits.length > 0}
                 title={shelfEdits.length > 0 ? 'Сначала примени или сбрось поправки к покупкам' : undefined}
@@ -621,7 +736,7 @@ export function Planner({ account }: { account?: ReactNode }) {
                 {receiptTotal !== '' && <p role="status">{receiptDelta === 0 ? 'Сумма совпала с расчётом.' :
                   `По чеку на ${money(Math.abs(receiptDelta))} ${receiptDelta > 0 ? 'дороже' : 'дешевле'} расчёта.`}</p>}
               </details>}
-              {!demoMode && basket.some(item => item.leftover > 0) && <div className="carry-stock">
+              {!demoMode && days.length === 1 && basket.some(item => item.leftover > 0) && <div className="carry-stock">
                 <button type="button" className="text-button" disabled={dirty || saving || swapPending} onClick={carryStock}>Перенести остатки на следующую неделю</button>
                 <p className="settings-note">Добавим ожидаемые остатки после этого меню. Количество можно уточнить перед расчётом.</p>
               </div>}
@@ -667,7 +782,22 @@ export function Planner({ account }: { account?: ReactNode }) {
         </div>
       </form>
     </Modal>}
-    {swapOpen && <Modal title={previewTitle} onClose={() => setSwapOpen(false)}>
+    {stockReview && <Modal title="Что осталось после недели" onClose={() => { if (!weekBusy) setStockReview(null); }}>
+      <form onSubmit={finishWeek}>
+        <p className="dialog-subtitle">Подтверди, сколько продуктов у тебя осталось. Эти запасы войдут в расчёт следующей недели.</p>
+        {stockFields(basket.filter(item => item.leftover > 0))}
+        {basket.some(item => item.leftover === 0) && <details className="exclude shopping-summary">
+          <summary>Остальные продукты</summary>
+          {stockFields(basket.filter(item => item.leftover === 0))}
+        </details>}
+        {weekError && <p className="notice error" role="alert">{weekError}</p>}
+        <div className="dialog-actions">
+          <button className="pill primary" disabled={weekBusy}>{weekBusy ? 'Сохраняем…' : 'Сохранить остатки'}</button>
+          <button type="button" className="pill outline" disabled={weekBusy} onClick={() => setStockReview(null)}>Отмена</button>
+        </div>
+      </form>
+    </Modal>}
+    {swapOpen && <Modal title={previewTitle} onClose={() => { if (!weekBusy) setSwapOpen(false); }}>
       {swapPending ? <div className="swap-loading"><span className="large-spinner" /><p>Пересчитываем меню, бюджет и КБЖУ…</p></div> : swapError ? <p className="notice error" role="alert">{swapError}</p> : swap?.proposed ? <>
         {previewKind === 'economy' && plan ? <PlanComparison current={plan} alternative={swap.proposed} /> :
           <div className="swap-cost"><span>Новый чек</span><strong>{money(swap.new_kopecks ?? 0)}</strong><small>{(swap.delta_kopecks ?? 0) > 0 ? '+' : ''}{money(swap.delta_kopecks ?? 0)}</small></div>}
@@ -689,7 +819,7 @@ export function Planner({ account }: { account?: ReactNode }) {
         </details> : Boolean(swap.package_changes?.length) && <details className="exclude shopping-summary"><summary>Изменения покупок</summary>
           {swap.package_changes?.map(item => <p key={`${item.name}-${item.size}`}>{item.delta > 0 ? '+' : ''}{item.delta} уп. {item.name}, {item.size} {units[item.unit]}</p>)}
         </details>}
-        <div className="dialog-actions"><button className="pill primary" onClick={acceptSwap}>{previewKind === 'economy' ? 'Выбрать «Эконом»' : 'Применить'} <Arrow /></button><button className="pill outline" onClick={() => setSwapOpen(false)}>Отмена</button></div>
+        <div className="dialog-actions"><button className="pill primary" disabled={weekBusy} onClick={acceptSwap}>{previewKind === 'economy' ? 'Выбрать «Эконом»' : 'Применить'} <Arrow /></button><button className="pill outline" disabled={weekBusy} onClick={() => setSwapOpen(false)}>Отмена</button></div>
       </> : swap ? <p className="notice" role="status">{statusText(swap)}</p> : null}
     </Modal>}
   </main>;
