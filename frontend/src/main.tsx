@@ -11,8 +11,10 @@ type GoogleId = {
 };
 declare global { interface Window { google?: { accounts: { id: GoogleId } } } }
 
+const accountSections = ['#overview', '#planner', '#basket', '#stock', '#saved'];
+
 function requestsAccount() {
-  return location.pathname.replace(/\/$/, '') === '/account' || ['#login', '#planner', '#saved'].includes(location.hash);
+  return location.pathname.replace(/\/$/, '') === '/account' || location.hash === '#login' || accountSections.includes(location.hash);
 }
 
 function Account() {
@@ -39,12 +41,12 @@ function Account() {
   }, [login, signedIn, sessionResolved]);
   useLayoutEffect(() => {
     if (!signedIn) return;
-    const saved = location.hash === '#saved';
-    const path = '/account' + location.search + (saved ? '#saved' : '');
+    const section = accountSections.includes(location.hash) ? location.hash : '';
+    const path = '/account' + location.search + section;
     if (location.pathname + location.search + location.hash !== path) {
       history.replaceState(history.state, '', path);
     }
-    if (!saved) window.scrollTo(0, 0);
+    window.scrollTo(0, 0);
   }, [signedIn]);
   useEffect(() => {
     setError('');
