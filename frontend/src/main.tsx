@@ -1,4 +1,4 @@
-import { StrictMode, lazy, Suspense, useState, useEffect, useRef } from 'react';
+import { StrictMode, lazy, Suspense, useState, useEffect, useLayoutEffect, useRef } from 'react';
 import { createRoot } from 'react-dom/client';
 import { Story } from './Story';
 import './styles.css';
@@ -17,6 +17,8 @@ function Account() {
   const button = useRef<HTMLDivElement>(null);
   const [login, setLogin] = useState(account || location.hash === '#login');
   const dialog = useRef<HTMLDialogElement>(null);
+  const signedIn = Boolean(session?.name);
+  const sessionResolved = Boolean(session || error);
 
   function closeLogin() {
     if (location.hash === '#login') history.replaceState(null, '', location.pathname + location.search);
@@ -29,8 +31,17 @@ function Account() {
     return () => window.removeEventListener('hashchange', onHash);
   }, []);
   useEffect(() => {
-    if (login && !session?.name && !dialog.current?.open) dialog.current?.showModal();
-  }, [login, session?.name]);
+    if (login && !signedIn && sessionResolved && !dialog.current?.open) dialog.current?.showModal();
+  }, [login, signedIn, sessionResolved]);
+  useLayoutEffect(() => {
+    if (!signedIn) return;
+    const saved = location.hash === '#saved';
+    const path = '/account' + location.search + (saved ? '#saved' : '');
+    if (location.pathname + location.search + location.hash !== path) {
+      history.replaceState(history.state, '', path);
+    }
+    if (!saved) window.scrollTo(0, 0);
+  }, [signedIn]);
   useEffect(() => {
     setError('');
     const controller = new AbortController();
@@ -89,8 +100,9 @@ function Account() {
     <button className="nav-cta" onClick={logout}>Выйти</button>
     {error && <small role="alert">{error}</small>}
   </div>;
+  if (!sessionResolved) return <p role="status">Загрузка…</p>;
   return <>
-    {!account && <Story signedIn={Boolean(profile)} />}
+    {!account && !signedIn && <Story />}
     <Planner account={profile || undefined} onLogin={() => { setLogin(true); }} />
     {login && !session?.name && <dialog className="login-dialog" ref={dialog} aria-labelledby="login-title" onClose={closeLogin}>
       <button className="login-close" aria-label="Закрыть" onClick={() => dialog.current?.close()}>×</button>
