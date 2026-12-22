@@ -6,7 +6,7 @@ from .day import MEALS, _plan
 from .shopping import Shopping
 
 
-def propose_swap(db, plan, day, meal, *, seconds=10):
+def propose_swap(db, plan, day, meal, *, seconds=10, fixed=None):
     if type(day) is not int or not 1 <= day <= 7 or meal not in MEALS:
         raise ValueError('Укажите день от 1 до 7 и breakfast, lunch или dinner')
     single = 'meals' in plan and 'inputs' in plan
@@ -31,7 +31,7 @@ def propose_swap(db, plan, day, meal, *, seconds=10):
                 store=plan['store'], seconds=seconds, period=len(days), max_repeat=plan.get('max_repeat'),
                 variety=plan.get('variety', False), swap=(original, day-1, MEALS.index(meal)),
                 mode=plan.get('mode', 'fitness'), max_cook_minutes=plan.get('inputs', {}).get('max_cook_minutes', 50),
-                shopping=Shopping.from_plan(plan))
+                shopping=Shopping.from_plan(plan), fixed=fixed)
     if single and 'meals' not in new:
         return dict(status='no_swap') if new['status'] != 'timeout' else new
     if not single and 'days' not in new:

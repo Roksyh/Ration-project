@@ -1,15 +1,16 @@
 import { useState, type ReactNode } from 'react';
-import { ArrowDownRight, ArrowUpRight, Bookmark, CalendarDays, CircleDollarSign, CookingPot, LayoutGrid, Package, Plus, ShoppingBasket, Target, Utensils } from 'lucide-react';
+import { ArrowDownRight, ArrowUpRight, Bookmark, CalendarDays, CircleDollarSign, ClipboardCheck, CookingPot, LayoutGrid, Package, Plus, ShoppingBasket, Target, Utensils } from 'lucide-react';
 import { Brand } from './Story';
 import type { Day, Plan } from './Planner';
 import { dateLabel, format, money, mealNames, nutrientLabels, nutrientUnits, units } from './plannerMetrics';
 import './dashboard.css';
 
-export type DashboardView = 'overview' | 'plan' | 'basket' | 'stock' | 'saved';
+export type DashboardView = 'overview' | 'plan' | 'tracker' | 'basket' | 'stock' | 'saved';
 
 export const dashboardLinks: { id: DashboardView; hash: string; label: string; icon: typeof LayoutGrid }[] = [
   { id: 'overview', hash: '#overview', label: 'Обзор', icon: LayoutGrid },
   { id: 'plan', hash: '#planner', label: 'Рацион', icon: CalendarDays },
+  { id: 'tracker', hash: '#tracker', label: 'Трекер', icon: ClipboardCheck },
   { id: 'basket', hash: '#basket', label: 'Покупки', icon: ShoppingBasket },
   { id: 'stock', hash: '#stock', label: 'Запасы', icon: Package },
   { id: 'saved', hash: '#saved', label: 'Мои рационы', icon: Bookmark },
@@ -95,6 +96,7 @@ export type CompletedWeek = {
   budget_kopecks: number;
   planned_kopecks: number;
   receipt_kopecks: number | null;
+  tracked_meals?: number | null;
 };
 
 function monthLabel(month: string) {
@@ -195,7 +197,7 @@ function MonthlyHistory({ history, error, retry }: { history: CompletedWeek[] | 
         {weeks.length ? <><WeeklySpendingChart key={month} weeks={weeks} /><div className="history-table-wrap"><table className="history-table">
           <thead><tr><th scope="col">Неделя</th><th scope="col">Бюджет</th><th scope="col">Расходы</th><th scope="col">Экономия</th></tr></thead>
           <tbody>{weeks.map(week => <tr key={week.id}>
-              <th scope="row"><span>{dateLabel(week.started_on)} – {dateLabel(week.finished_on)}</span><small>{week.receipt_kopecks === null ? 'По расчёту' : 'По чеку'}</small></th>
+              <th scope="row"><span>{dateLabel(week.started_on)} – {dateLabel(week.finished_on)}</span><small>{week.receipt_kopecks === null ? 'По расчёту' : 'По чеку'}{week.tracked_meals != null && ` · Отмечено ${week.tracked_meals}/21 приёмов`}</small></th>
               <td>{money(week.budget_kopecks)}</td><td>{money(week.cost)}</td>
               <td className={week.saved < 0 ? 'history-overspent' : 'history-saved'}>{week.saved < 0 ? '−' : '+'}{money(Math.abs(week.saved))}</td>
             </tr>)}</tbody>
@@ -210,10 +212,10 @@ export function StockTable({ entries, compact = false }: { entries: StockEntry[]
     : <p className="dashboard-empty-copy">Запасы пока отсутствуют.</p>;
 }
 
-export function DashboardOverview({ plan, days, targets, budget, period, storeName, selectedDay, onDay, stock, expectedStock, actual, checkedCount, pending, weekStatus, actions, history, historyError, retryHistory }: {
+export function DashboardOverview({ plan, days, targets, budget, period, storeName, selectedDay, onDay, stock, expectedStock, actual, checkedCount, pending, weekStatus, actions, history, historyError, retryHistory, tracker }: {
   plan?: Plan; days: Day[]; targets: number[]; budget: number; period: 1 | 7; storeName: string;
   selectedDay: number; onDay: (day: number) => void; stock: StockEntry[]; expectedStock: boolean; actual: number | null; checkedCount: number; pending: boolean; weekStatus: ReactNode; actions: ReactNode;
-  history: CompletedWeek[] | undefined; historyError: string; retryHistory: () => void;
+  history: CompletedWeek[] | undefined; historyError: string; retryHistory: () => void; tracker?: ReactNode;
 }) {
   const hasPlan = Boolean(plan?.basket && days.length);
   const total = hasPlan ? plan?.total_kopecks ?? 0 : null;
@@ -237,6 +239,7 @@ export function DashboardOverview({ plan, days, targets, budget, period, storeNa
       <Metric label="Калории в день" value={average ? `${format(average[0], 0)} ккал` : '—'} note={Number.isFinite(targets[0]) && targets[0] > 0 ? `Цель ${format(targets[0], 0)} ккал` : 'Укажи цель'} icon={Target} />
       <Metric label="Белок в день" value={average ? `${format(average[1])} г` : '—'} note={Number.isFinite(targets[1]) && targets[1] > 0 ? `Цель ${format(targets[1])} г` : 'Укажи цель'} icon={Utensils} />
     </div>
+    {tracker}
     <MonthlyHistory history={history} error={historyError} retry={retryHistory} />
     <div className="dashboard-chart-row"><NutritionChart days={days} targets={targets} period={period} selectedDay={selectedDay} onDay={onDay} /><BudgetCard cost={total} budget={limit} /></div>
     <div className="dashboard-detail-row">

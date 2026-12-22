@@ -17,7 +17,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from .catalog import connect
-from .day import plan_day, plan_week
+from .day import MEALS, plan_day, plan_week
 from .retail import STORES, attach_products, snapshots
 from .shopping import Shopping
 from .store_feed import refresh
@@ -63,6 +63,7 @@ class ShelfEdit(BaseModel):
 class BasketPlanRequest(BaseModel):
     plan_id: str
     checked: list[str] = Field(default_factory=list, max_length=200)
+    week_revision: str | None = None
 
 
 class ShoppingRequest(BasketPlanRequest):
@@ -73,11 +74,19 @@ class SwapRequest(BaseModel):
     plan_id: str
     day: int = Field(ge=1, le=7)
     meal: Literal['breakfast', 'lunch', 'dinner']
+    week_revision: str | None = None
 
 
 class ActiveWeekRequest(BaseModel):
     plan_id: str
     revision: str | None = None
+
+
+class TrackMealRequest(BaseModel):
+    revision: str
+    day: int = Field(ge=1, le=7)
+    meal: Literal['breakfast', 'lunch', 'dinner']
+    eaten: bool
 
 
 class FinishWeekRequest(BaseModel):
@@ -176,9 +185,9 @@ def calculate(request: PlanRequest, owner: str = Depends(require_user)):
     return dict(plan=result, plan_id=remember(result, owner))
 
 
-def run_plan(db, request, as_of, store, shopping):
+def run_plan(db, request, as_of, store, shopping, fixed=None):
     planner = plan_week if request.period == 7 else plan_day
-    weekly = dict(max_repeat=request.max_repeat, variety=request.variety) if request.period == 7 else {}
+    weekly = dict(max_repeat=request.max_repeat, variety=request.variety, fixed=fixed) if request.period == 7 else {}
     db.execute('BEGIN')
     result = planner(db, int(request.budget * 100), request.targets, request.tolerance,
                      excluded=request.excluded, as_of=as_of, store=store,
@@ -188,7 +197,8 @@ def run_plan(db, request, as_of, store, shopping):
 
 def week_progress(week):
     return dict(revision=week['revision'], started_on=week['started_on'],
-                active=week['snapshot'] is not None, next_inputs=week['next_inputs']) if week else None
+                active=week['snapshot'] is not None, next_inputs=week['next_inputs'],
+                completed_meals=week['completed_meals']) if week else None
 
 
 @app.get('/api/week')
@@ -218,10 +228,24 @@ def start_week(request: ActiveWeekRequest, owner: str = Depends(require_user)):
     if len(plan.get('days', [])) != 7:
         raise HTTPException(422, 'Выбери рассчитанный рацион на семь дней.')
     revision = uuid4().hex
-    started_on = saved.start_week(owner, request.revision, revision, date.today().isoformat(), plan)
-    if not started_on:
+    try:
+        updated = saved.start_week(owner, request.revision, revision, date.today().isoformat(), plan)
+    except ValueError as exc:
+        raise HTTPException(409, str(exc)) from exc
+    if not updated:
         raise HTTPException(409, 'Текущая неделя уже изменилась. Открой её заново.')
-    return dict(revision=revision, started_on=started_on, active=True, next_inputs=None)
+    return week_progress(updated)
+
+
+@app.put('/api/week/meal')
+def track_meal(request: TrackMealRequest, owner: str = Depends(require_user)):
+    try:
+        updated = saved.track_meal(owner, request.revision, uuid4().hex, request.day, request.meal, request.eaten)
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    if not updated:
+        raise HTTPException(409, 'Текущая неделя уже изменилась. Открой её заново.')
+    return week_progress(updated)
 
 
 @app.post('/api/week/finish')
@@ -247,7 +271,18 @@ def finish_week(request: FinishWeekRequest, owner: str = Depends(require_user)):
     if not saved.finish_week(owner, request.revision, revision, next_inputs, date.today().isoformat(),
                              int(previous.budget * 100), plan['total_kopecks'], receipt):
         raise HTTPException(409, 'Текущая неделя уже изменилась. Открой её заново.')
-    return dict(revision=revision, started_on=None, active=False, next_inputs=next_inputs)
+    return dict(revision=revision, started_on=None, active=False, next_inputs=next_inputs, completed_meals=[])
+
+
+def fixed_week_meals(owner, plan, revision):
+    if revision is None:
+        return {}
+    week = saved.week(owner)
+    if (not week or week['revision'] != revision or week['snapshot'] is None
+            or json.dumps(plan, sort_keys=True) != json.dumps(week['snapshot'], sort_keys=True)):
+        raise HTTPException(409, 'Текущая неделя уже изменилась. Открой её заново.')
+    return {(meal['day'] - 1, MEALS.index(meal['meal'])): (meal['recipe_id'], int(meal['portions'] * 2))
+            for meal in week['completed_meals']}
 
 
 @app.post('/api/shopping')
@@ -257,12 +292,13 @@ def replan_shopping(request: ShoppingRequest, owner: str = Depends(require_user)
         raise HTTPException(404, 'Срок действия плана истёк. Рассчитай меню заново.')
     if not plan.get('store'):
         raise HTTPException(422, 'Пересчёт покупок доступен для плана с выбранным магазином.')
+    fixed = fixed_week_meals(owner, plan, request.week_revision)
     with closing(connect(DATABASE)) as db:
         try:
             shopping = Shopping.from_plan(plan).revise(plan['basket'], request.checked,
                                                        [edit.model_dump() for edit in request.edits])
             revised = run_plan(db, PlanRequest.model_validate(plan['inputs']),
-                               date.fromisoformat(plan['as_of']), plan['store'], shopping)
+                               date.fromisoformat(plan['as_of']), plan['store'], shopping, fixed)
         except (ValueError, ArithmeticError) as exc:
             raise HTTPException(422, str(exc)) from exc
     if 'basket' not in revised:
@@ -278,11 +314,12 @@ def compare_plan(request: BasketPlanRequest, owner: str = Depends(require_user))
         raise HTTPException(404, 'Срок действия плана истёк. Рассчитай меню заново.')
     if plan.get('mode', 'fitness') != 'fitness':
         raise HTTPException(422, 'Сравнение доступно для рациона в режиме «Фитнес».')
+    fixed = fixed_week_meals(owner, plan, request.week_revision)
     with closing(connect(DATABASE)) as db:
         try:
             inputs = PlanRequest.model_validate({**plan['inputs'], 'mode': 'economy'})
             shopping = Shopping.from_plan(plan).revise(plan['basket'], request.checked, [])
-            alternative = run_plan(db, inputs, date.fromisoformat(plan['as_of']), plan['store'], shopping)
+            alternative = run_plan(db, inputs, date.fromisoformat(plan['as_of']), plan['store'], shopping, fixed)
         except (ValueError, ArithmeticError) as exc:
             raise HTTPException(422, str(exc)) from exc
     if 'basket' not in alternative:
@@ -298,10 +335,13 @@ def change_meal(request: SwapRequest, owner: str = Depends(require_user)):
     plan = cached_plan(owner, request.plan_id)
     if plan is None:
         raise HTTPException(status_code=404, detail='Срок действия плана истёк. Рассчитайте меню заново.')
+    fixed = fixed_week_meals(owner, plan, request.week_revision)
+    if (request.day - 1, MEALS.index(request.meal)) in fixed:
+        raise HTTPException(409, 'Этот приём пищи уже отмечен. При необходимости уточни отметку в трекере.')
     with closing(connect(DATABASE)) as db:
         try:
             db.execute('BEGIN')
-            result = propose_swap(db, plan, request.day, request.meal)
+            result = propose_swap(db, plan, request.day, request.meal, fixed=fixed)
             if 'proposed' in result:
                 attach_products(db, result['proposed'])
         except (ValueError, ArithmeticError) as exc:

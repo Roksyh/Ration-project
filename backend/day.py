@@ -76,18 +76,18 @@ def plan_day(db, budget_kopecks, targets=(2200,120,80,250), tolerance=(5,5,5,5),
 
 def plan_week(db, budget_kopecks, targets=(2200,120,80,250), tolerance=(5,5,5,5),
               *, excluded=(), as_of=None, store=None, seconds=10, max_repeat=None, variety=False,
-              mode='fitness', max_cook_minutes=50, shopping=None):
+              mode='fitness', max_cook_minutes=50, shopping=None, fixed=None):
     """One budget for seven days. Optional cap applies per recipe across all portions."""
     if max_repeat is not None and (type(max_repeat) is not int or not 1<=max_repeat<=7):
         raise ValueError('Лимит повторов должен быть от 1 до 7')
     if type(variety) is not bool:
         raise ValueError('Параметр variety должен быть логическим')
     return _plan(db,budget_kopecks,targets,tolerance,excluded,as_of,store,seconds,7,max_repeat,variety,
-                 mode=mode,max_cook_minutes=max_cook_minutes,shopping=shopping)
+                 mode=mode,max_cook_minutes=max_cook_minutes,shopping=shopping,fixed=fixed)
 
 
 def _plan(db,budget_kopecks,targets,tolerance,excluded,as_of,store,seconds,period,max_repeat,
-          variety=False,swap=None,*,mode='fitness',max_cook_minutes=50,shopping=None):
+          variety=False,swap=None,*,mode='fitness',max_cook_minutes=50,shopping=None,fixed=None):
     if type(budget_kopecks) is not int or not 0 < budget_kopecks <= 10**10:
         raise ValueError('Нужен положительный бюджет в копейках')
     if len(targets)!=4 or len(tolerance)!=4 or not isfinite(seconds) or seconds<=0:
@@ -117,7 +117,7 @@ def _plan(db,budget_kopecks,targets,tolerance,excluded,as_of,store,seconds,perio
         info['settings'] = dict(budget_kopecks=budget_kopecks, targets=[g/SCALE for g in goal],
                                 tolerance=[t/100 for t in tol], excluded=sorted(excluded))
         return _week(groups, goal, bounds, packs, units, info, budget_kopecks, deadline,
-                     max_repeat,variety,swap,shopping,stock)
+                     max_repeat,variety,swap,shopping,stock,fixed or {})
     if swap:
         original, _, slot = swap
         meal = MEALS[slot]
@@ -183,7 +183,7 @@ def _overlap(meals):
             if names.intersection(lunch) and names.intersection(dinner)]
 
 
-def _week(groups, goal, bounds, packs, units, info, budget, deadline, cap,variety,swap,shopping,stock):
+def _week(groups, goal, bounds, packs, units, info, budget, deadline, cap,variety,swap,shopping,stock,fixed):
     # Daily constraints are identical. Count occurrences of each valid triple
     # instead of searching permutations of the same seven days.
     model = cp.CpModel()
@@ -238,36 +238,43 @@ def _week(groups, goal, bounds, packs, units, info, budget, deadline, cap,variet
     if info['mode'] == 'quick' and not swap:
         penalty = sum(times*sum(COOK_MINUTES[meal[1]] for meal in meals)
                       for times,meals in zip(counts,options))
-    if swap is not None:
-        original,day,slot = swap
+    assignments = None
+    if swap or fixed:
+        original,day,slot = swap if swap else (None,None,None)
         assignments,changes = [],[]
-        for d,old in enumerate(original):
+        for d in range(7):
+            required = {pos: variant for (index,pos),variant in fixed.items() if index==d}
             row = []
             for i,meals in enumerate(options):
-                if d==day and meals[slot][0]==old[slot][0]:
+                if any((meals[pos][0],meals[pos][2])!=variant for pos,variant in required.items()):
+                    row.append(0)
+                    continue
+                if swap and d==day and meals[slot][0]==original[d][slot][0]:
                     row.append(0)
                     continue
                 flag = model.new_bool_var(f'pick_{d}_{i}')
                 row.append(flag)
-                diff = sum((v[0],v[2])!=prev for v,prev in zip(meals,old))
-                changes.append(diff*flag)
+                if swap:
+                    diff = sum((v[0],v[2])!=prev for v,prev in zip(meals,original[d]))
+                    changes.append(diff*flag)
             model.add_exactly_one(row)
             assignments.append(row)
         for i,count in enumerate(counts):
             model.add(count==sum(row[i] for row in assignments))
-        # A single changed slot dominates every possible weekly penalty.
-        changed = model.new_int_var(1,21,'changed_slots')
-        model.add(changed==sum(changes))
-        penalty = changed*(8*280001)+penalty
+        if swap:
+            # A single changed slot dominates every possible weekly penalty.
+            changed = model.new_int_var(1,21,'changed_slots')
+            model.add(changed==sum(changes))
+            penalty = changed*(8*280001)+penalty
     result = _solve(model,cost,penalty,budget,deadline,info,'no_swap' if swap else 'repeat_limit',
                     prefer_cost=info['mode'] == 'economy' and not swap)
     if isinstance(result,dict):
         return result
     solver,status = result
-    if swap is not None:
+    if assignments is not None:
         days = [next(options[i] for i,x in enumerate(row) if solver.value(x))
                 for row in assignments]
-        if days[day][slot][0]==original[day][slot][0]:
+        if swap and days[day][slot][0]==original[day][slot][0]:
             raise RuntimeError('Рецепт не изменился')
         return _week_report(days,packs,units,bounds,budget,info,status,solver.value(cost),cap,variety,shopping,stock)
     # Arrange the chosen multiset to minimize adjacent recipe repetitions.

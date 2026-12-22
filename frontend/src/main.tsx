@@ -11,7 +11,7 @@ type GoogleId = {
 };
 declare global { interface Window { google?: { accounts: { id: GoogleId } } } }
 
-const accountSections = ['#overview', '#planner', '#basket', '#stock', '#saved'];
+const accountSections = ['#overview', '#planner', '#tracker', '#basket', '#stock', '#saved'];
 
 function requestsAccount() {
   return location.pathname.replace(/\/$/, '') === '/account' || location.hash === '#login' || accountSections.includes(location.hash);

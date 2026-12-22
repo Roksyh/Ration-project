@@ -2,13 +2,15 @@ import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'rea
 import { Arrow, Brand } from './Story';
 import { DashboardOverview, DashboardShell, StockTable, dashboardView, type CompletedWeek, type DashboardView, type StockEntry } from './Dashboard';
 import { mealNames, units, nutrientLabels, nutrientUnits, format, money, dateLabel } from './plannerMetrics';
+import { MealTracker, TrackerSummary, remainingFromMeals } from './MealTracker';
 
-type MealType = 'breakfast' | 'lunch' | 'dinner';
+export type MealType = 'breakfast' | 'lunch' | 'dinner';
 type Nutrients = [number, number, number, number];
-type Meal = { meal: MealType; recipe_id: number; name: string; portions: number; nutrients: Nutrients; ingredients: Record<string, number>; cook_minutes?: number };
+export type Meal = { meal: MealType; recipe_id: number; name: string; portions: number; nutrients: Nutrients; ingredients: Record<string, number>; cook_minutes?: number };
+export type TrackedMeal = Meal & { day: number };
 export type Day = { nutrients: Nutrients; meals: Meal[] };
 type Pack = { count: number; size: number; price_kopecks: number; title?: string; url?: string };
-type BasketItem = { name: string; unit: string; required: number; leftover: number; cost_kopecks: number; from_home?: number; from_purchased?: number; packs: Pack[] };
+export type BasketItem = { name: string; unit: string; required: number; leftover: number; cost_kopecks: number; from_home?: number; from_purchased?: number; packs: Pack[] };
 type ShelfEdit = { name: string; size: number; price_kopecks: number | null };
 type Mode = 'fitness' | 'economy' | 'quick';
 type PreviewKind = 'meal' | 'shopping' | 'economy';
@@ -18,7 +20,7 @@ type Response = { plan: Plan; plan_id: string | null };
 type Saved = { id: string; title: string; created: string; period: number; total: number };
 type Inputs = { period: 1 | 7; budget: string; targets: string[]; tolerance: string[]; max_repeat: number; variety: boolean; excluded: number[]; mode?: Mode; max_cook_minutes?: number; pantry?: Record<string, string>; store?: Pick<Snapshot, 'retailer' | 'city' | 'branch'> | null };
 type Restored = Response & { plan: Plan & { inputs: Inputs } };
-type WeekProgress = { revision: string; started_on: string | null; active: boolean; next_inputs: Inputs | null };
+type WeekProgress = { revision: string; started_on: string | null; active: boolean; next_inputs: Inputs | null; completed_meals: TrackedMeal[] };
 type RestoredWeek = Restored & { week: WeekProgress };
 type Swap = { status: string; plan_id: string | null; proposed?: Plan; changes?: { day: number; meal: MealType; before: Meal; after: Meal }[]; package_changes?: { name: string; unit: string; size: number; delta: number }[]; nutrition_changes?: { day: number; before: Nutrients; after: Nutrients }[]; delta_kopecks?: number; old_kopecks?: number; new_kopecks?: number };
 type Snapshot = { retailer: string; city: string; branch: string; checked_on: string | null; online?: boolean };
@@ -182,6 +184,7 @@ export function Planner({ account }: { account?: ReactNode }) {
   const [weekBusy, setWeekBusy] = useState(false);
   const [weekError, setWeekError] = useState('');
   const [stockReview, setStockReview] = useState<Record<string, string> | null>(null);
+  const [reviewTrackedStock, setReviewTrackedStock] = useState(false);
   const [history, setHistory] = useState<CompletedWeek[]>();
   const [historyError, setHistoryError] = useState('');
   const [historyVersion, setHistoryVersion] = useState(0);
@@ -367,6 +370,9 @@ export function Planner({ account }: { account?: ReactNode }) {
   const toBuy = basket.filter(item => item.packs.length > 0);
   const currentWeek = Boolean(trackedWeek && week?.active &&
     trackedWeek.revision === week.revision && trackedWeek.planId === result?.plan_id);
+  const completedMeals = currentWeek ? week?.completed_meals ?? [] : [];
+  const trackedRemaining = remainingFromMeals(basket, completedMeals);
+  const reviewEstimate = reviewTrackedStock ? trackedRemaining : Object.fromEntries(basket.map(item => [item.name, item.leftover]));
   const nextWeekInputs = week?.next_inputs;
   const availableStock: StockEntry[] = Object.entries(nextWeekInputs?.pantry ?? pantry).flatMap(([name, value]) => {
     const product = catalog?.products.find(item => item.name === name);
@@ -428,10 +434,10 @@ export function Planner({ account }: { account?: ReactNode }) {
   }
 
   async function requestSwap(meal: MealType) {
-    if (!result?.plan_id || swapPending) return;
+    if (!result?.plan_id || swapPending || weekBusy || completedMeals.some(entry => entry.day === day + 1 && entry.meal === meal)) return;
     beginPreview('meal');
     try {
-      const preview = demoMode ? demo?.swaps[`${day + 1}-${meal}`] : await api<Swap>('/api/swap', { plan_id: result.plan_id, day: day + 1, meal });
+      const preview = demoMode ? demo?.swaps[`${day + 1}-${meal}`] : await api<Swap>('/api/swap', { plan_id: result.plan_id, day: day + 1, meal, week_revision: currentWeek ? week?.revision : undefined });
       if (!preview) throw new Error('Не удалось загрузить пример замены.');
       setSwap(preview);
     }
@@ -455,19 +461,19 @@ export function Planner({ account }: { account?: ReactNode }) {
   }
 
   async function replanShopping() {
-    if (!result?.plan_id || !shelfEdits.length || swapPending) return;
+    if (!result?.plan_id || !shelfEdits.length || swapPending || weekBusy) return;
     beginPreview('shopping');
     try {
-      setSwap(await api<Swap>('/api/shopping', { plan_id: result.plan_id, checked, edits: shelfEdits }));
+      setSwap(await api<Swap>('/api/shopping', { plan_id: result.plan_id, checked, edits: shelfEdits, week_revision: currentWeek ? week?.revision : undefined }));
     } catch (reason) { setSwapError(reason instanceof Error ? reason.message : 'Не удалось пересчитать покупки.'); }
     finally { setSwapPending(false); }
   }
 
   async function compareEconomy() {
-    if (!result?.plan_id || swapPending || dirty || shelfEdits.length) return;
+    if (!result?.plan_id || swapPending || weekBusy || dirty || shelfEdits.length) return;
     beginPreview('economy');
     try {
-      setSwap(await api<Swap>('/api/compare', { plan_id: result.plan_id, checked }));
+      setSwap(await api<Swap>('/api/compare', { plan_id: result.plan_id, checked, week_revision: currentWeek ? week?.revision : undefined }));
     } catch (reason) { setSwapError(reason instanceof Error ? reason.message : 'Не удалось сравнить рационы.'); }
     finally { setSwapPending(false); }
   }
@@ -498,6 +504,17 @@ export function Planner({ account }: { account?: ReactNode }) {
     finally { setWeekBusy(false); }
   }
 
+  async function toggleTrackedMeal(dayNumber: number, meal: MealType, eaten: boolean) {
+    if (!currentWeek || !week || !result?.plan_id || weekBusy || pending || swapPending) return;
+    setWeekBusy(true); setWeekError('');
+    try {
+      const updated = await api<WeekProgress>('/api/week/meal', { revision: week.revision, day: dayNumber, meal, eaten }, 'PUT');
+      setWeek(updated);
+      setTrackedWeek({ revision: updated.revision, planId: result.plan_id });
+    } catch (reason) { setWeekError(reason instanceof Error ? reason.message : 'Не удалось сохранить отметку.'); }
+    finally { setWeekBusy(false); }
+  }
+
   async function openCurrentWeek() {
     if (weekBusy || pending) return;
     planLoadVersion.current++;
@@ -513,9 +530,14 @@ export function Planner({ account }: { account?: ReactNode }) {
     finally { setWeekBusy(false); }
   }
 
+  function populateStockReview(useTracked: boolean) {
+    setReviewTrackedStock(useTracked);
+    setStockReview(Object.fromEntries(basket.map(item => [item.name, String(useTracked ? trackedRemaining[item.name] : item.leftover)])));
+  }
+
   function reviewStock() {
     setWeekError('');
-    setStockReview(Object.fromEntries(basket.map(item => [item.name, String(item.leftover)])));
+    populateStockReview(completedMeals.length > 0);
   }
 
   async function finishWeek(event: FormEvent) {
@@ -576,7 +598,7 @@ export function Planner({ account }: { account?: ReactNode }) {
 
   const weekStatus = <>
     {weekError && !stockReview && <p className="notice error" role="alert">{weekError}</p>}
-    {week?.active && (!currentWeek || view === 'overview' || view === 'stock') && <div className="week-banner">
+    {week?.active && (!currentWeek || view === 'overview' || view === 'stock' || view === 'tracker') && <div className="week-banner">
       <div><strong>Текущая неделя</strong>{week.started_on && <p>Начата {dateLabel(week.started_on)}</p>}</div>
       <button type="button" className="nav-cta" disabled={weekBusy || pending || saving || swapPending || (currentWeek && (dirty || shelfEdits.length > 0))}
         onClick={currentWeek ? reviewStock : openCurrentWeek}>{currentWeek ? 'Завершить неделю' : 'Открыть неделю'} <Arrow /></button>
@@ -618,14 +640,25 @@ export function Planner({ account }: { account?: ReactNode }) {
         storeName={activeStoreName} selectedDay={day} onDay={setDay} stock={predictedStock.length ? predictedStock : availableStock}
         expectedStock={predictedStock.length > 0} actual={receiptTotal === '' ? null : actualTotal} checkedCount={checked.length}
         pending={pending} weekStatus={weekStatus} history={history} historyError={historyError}
-        retryHistory={() => setHistoryVersion(version => version + 1)} actions={<>
+        retryHistory={() => setHistoryVersion(version => version + 1)}
+        tracker={currentWeek && week?.started_on ? <TrackerSummary days={days} completed={completedMeals} startedOn={week.started_on} /> : undefined} actions={<>
           {result?.plan_id && days.length === 7 && !currentWeek && week !== undefined &&
             <button type="button" className="dashboard-secondary" disabled={dirty || pending || saving || swapPending || weekBusy || shelfEdits.length > 0}
               onClick={startWeek}>{week?.active ? 'Обновить неделю' : 'Начать неделю'}</button>}
           {result?.plan_id && (plan?.mode ?? 'fitness') === 'fitness' &&
             <button type="button" className="dashboard-secondary" disabled={dirty || pending || saving || swapPending || weekBusy || shelfEdits.length > 0} onClick={compareEconomy}>Найти дешевле</button>}
         </>} />
-    </div> : signedIn && view === 'stock' ? <section className="planner-shell">
+    </div> : signedIn && view === 'tracker' ? <section className="planner-shell">
+      <div className="dashboard-heading"><div><h1>Трекер <em>питания</em></h1><p>Отмечай съеденные блюда и следи за КБЖУ.</p></div><a className="dashboard-primary" href="#planner">Открыть рацион <Arrow /></a></div>
+      {weekStatus}
+      {weekError && currentWeek && <p className="settings-note"><button type="button" className="text-button" disabled={weekBusy} onClick={openCurrentWeek}>Обновить данные недели</button></p>}
+      {currentWeek && week?.started_on ? <MealTracker key={week.started_on} days={days} completed={completedMeals} startedOn={week.started_on}
+        goals={dashboardGoals} busy={weekBusy || pending || swapPending} onToggle={toggleTrackedMeal} onRecipe={setRecipe} /> : <section className="dashboard-panel tracker-empty">
+        <h2>{week === undefined ? 'Загружаем неделю…' : week?.active ? 'Открой текущую неделю' : 'Начни неделю'}</h2>
+        <p>{week === undefined ? 'Проверяем сохранённый план.' : week?.active ? 'После открытия ты сможешь просматривать и отмечать приёмы пищи.' : 'Составь рацион на семь дней и начни неделю, чтобы вести трекер.'}</p>
+        {week !== undefined && !week?.active && <a className="dashboard-primary" href="#planner">Составить рацион <Arrow /></a>}
+      </section>}
+    </section> : signedIn && view === 'stock' ? <section className="planner-shell">
       <div className="dashboard-heading"><div><h1>Домашние <em>запасы</em></h1><p>Продукты, которые можно использовать при планировании.</p></div>
         <button type="button" className="dashboard-primary" onClick={editStock}>Уточнить запасы <Arrow /></button></div>
       {weekStatus}
@@ -738,7 +771,7 @@ export function Planner({ account }: { account?: ReactNode }) {
             {tab === 'menu' ? <div className="menu-result">
               {days.length > 1 && <div className="day-tabs" role="group" aria-label="Дни недели">{days.map((_, i) => <button type="button" key={i} aria-pressed={day === i} onClick={() => setDay(i)}>День {i + 1}</button>)}</div>}
               <NutrientRow values={currentDay.nutrients} />
-              <div className="meal-list">{currentDay.meals.map(meal => <article className="meal" key={meal.meal}><div className="meal-main"><p className="meal-type">{mealNames[meal.meal]}</p><button className="recipe-name" onClick={() => setRecipe(meal)}>{meal.name} <span>↗</span></button><div className="meal-details">{format(meal.portions)} порц. · {format(meal.nutrients[0])} ккал · Б {format(meal.nutrients[1])} · Ж {format(meal.nutrients[2])} · У {format(meal.nutrients[3])}{meal.cook_minutes && ` · ≈ ${meal.cook_minutes} мин`}</div></div>{(!demoMode || result?.plan_id === 'demo-week') && <button className="swap-button" type="button" disabled={dirty || swapPending || saving} onClick={() => requestSwap(meal.meal)}><span aria-hidden="true">↻</span> Заменить</button>}</article>)}</div>
+              <div className="meal-list">{currentDay.meals.map(meal => <article className="meal" key={meal.meal}><div className="meal-main"><p className="meal-type">{mealNames[meal.meal]}</p><button className="recipe-name" onClick={() => setRecipe(meal)}>{meal.name} <span>↗</span></button><div className="meal-details">{format(meal.portions)} порц. · {format(meal.nutrients[0])} ккал · Б {format(meal.nutrients[1])} · Ж {format(meal.nutrients[2])} · У {format(meal.nutrients[3])}{meal.cook_minutes && ` · ≈ ${meal.cook_minutes} мин`}</div></div>{completedMeals.some(entry => entry.day === day + 1 && entry.meal === meal.meal) ? <a href="#tracker" className="swap-button tracked-meal-label">✓ Съедено</a> : (!demoMode || result?.plan_id === 'demo-week') && <button className="swap-button" type="button" disabled={dirty || swapPending || saving || weekBusy} onClick={() => requestSwap(meal.meal)}><span aria-hidden="true">↻</span> Заменить</button>}</article>)}</div>
               <p className="result-footnote">Нажми на название блюда, чтобы открыть состав и рецепт.</p>
               {demoMode && result?.plan_id === 'demo-replacement' && <p className="result-footnote">Для просмотра другой замены открой исходный пример заново.</p>}
             </div> : <div className="basket-result">
@@ -848,10 +881,15 @@ export function Planner({ account }: { account?: ReactNode }) {
           <p className="settings-note">Расчётная корзина — {money(plan?.total_kopecks ?? 0)}. Если оставить поле пустым, используем эту сумму в истории с пометкой «По расчёту».</p>
         </div>
         <p className="dialog-subtitle">Подтверди, сколько продуктов у тебя осталось. Эти запасы войдут в расчёт следующей недели.</p>
-        {stockFields(basket.filter(item => item.leftover > 0))}
-        {basket.some(item => item.leftover === 0) && <details className="exclude shopping-summary">
+        {completedMeals.length > 0 && <div className="notice tracker-stock-review">
+          <strong>{reviewTrackedStock ? `Остатки по трекеру · отмечено ${completedMeals.length} из 21` : 'Остатки после всего меню'}</strong>
+          <p>Оценка предполагает, что все продукты из корзины куплены. Уточни фактическое количество.</p>
+          <button type="button" className="text-button" disabled={weekBusy} onClick={() => populateStockReview(!reviewTrackedStock)}>{reviewTrackedStock ? 'Пересчитать по всему меню' : 'Пересчитать по отмеченным блюдам'}</button>
+        </div>}
+        {stockFields(basket.filter(item => reviewEstimate[item.name] > 0))}
+        {basket.some(item => reviewEstimate[item.name] === 0) && <details className="exclude shopping-summary">
           <summary>Остальные продукты</summary>
-          {stockFields(basket.filter(item => item.leftover === 0))}
+          {stockFields(basket.filter(item => reviewEstimate[item.name] === 0))}
         </details>}
         {weekError && <p className="notice error" role="alert">{weekError}</p>}
         <div className="dialog-actions">

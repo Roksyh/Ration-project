@@ -61,6 +61,54 @@
 .dashboard-panel-head h2 { font-size: 15px; font-weight: 800; margin: 0 0 4px; letter-spacing: -.025em; }
 .dashboard-panel-head p { font-size: 11px; color: var(--dashboard-muted); margin: 0; line-height: 1.5; }
 .dashboard-panel-head > svg { flex-shrink: 0; color: #758358; }
+.tracker-summary { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr) minmax(0, .8fr) auto; align-items: center; gap: 20px; margin-bottom: 16px; }
+.tracker-summary-title { display: flex; align-items: center; gap: 11px; min-width: 0; }
+.tracker-summary-title > svg { flex: 0 0 auto; color: #668054; }
+.tracker-summary-title h2, .tracker-empty h2 { font-size: 15px; font-weight: 800; letter-spacing: -.025em; margin: 0 0 4px; }
+.tracker-summary-title p, .tracker-empty p { font-size: 11px; color: var(--dashboard-muted); margin: 0; line-height: 1.5; }
+.tracker-summary-progress { display: grid; gap: 7px; }
+.tracker-summary-progress > div:first-child, .tracker-summary-today { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px; }
+.tracker-summary-progress strong, .tracker-summary-today strong { font-size: 18px; font-weight: 800; letter-spacing: -.05em; }
+.tracker-summary-progress span, .tracker-summary-today span { color: var(--dashboard-muted); font-size: 11px; }
+.tracker-summary-today { display: grid; gap: 3px; }
+.tracker-open { display: inline-flex; gap: 8px; align-items: center; }
+.tracker-empty { padding: 28px; display: grid; justify-items: start; gap: 13px; }
+.tracker-empty p { font-size: 13px; }
+.meal-tracker { display: grid; gap: 16px; }
+.tracker-week-progress { display: grid; gap: 4px; min-width: 165px; }
+.tracker-week-progress strong { font-size: 21px; font-weight: 800; letter-spacing: -.04em; }
+.tracker-week-progress span { color: var(--dashboard-muted); font-size: 11px; margin-bottom: 4px; }
+.tracker-progress-track { height: 6px; border-radius: 6px; background: var(--dashboard-track); overflow: hidden; }
+.tracker-progress-track i { display: block; height: 100%; background: #77936a; border-radius: 6px; transition: width .22s ease; }
+.tracker-progress-track.over-goal i { background: #bc7959; }
+.tracker-days { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 8px; }
+.tracker-day { display: grid; justify-items: center; gap: 5px; background: #f5f2e9; border: 1px solid var(--dashboard-line); border-radius: 10px; padding: 11px 5px; color: var(--dashboard-muted); transition: background .16s, color .16s; }
+.tracker-day span { font-size: 11px; font-weight: 650; text-transform: capitalize; }
+.tracker-day strong { font-size: 23px; color: var(--ink); letter-spacing: -.04em; }
+.tracker-day small { font-size: 10px; display: flex; align-items: center; gap: 3px; }
+.tracker-day.complete { background: #e9eddf; color: #486548; }
+.tracker-day[aria-pressed="true"] { background: var(--dashboard-green); border-color: var(--dashboard-green); color: #e5e9d8; }
+.tracker-day[aria-pressed="true"] strong { color: white; }
+.tracker-day:hover:not([aria-pressed="true"]) { background: #e9ebdd; }
+.tracker-workspace { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr); gap: 16px; }
+.tracker-meal { display: flex; justify-content: space-between; align-items: center; gap: 15px; padding: 16px 0; border-top: 1px solid var(--dashboard-line); }
+.tracker-meal-main { min-width: 0; }
+.tracker-meal-type { font-size: 11px; color: var(--dashboard-muted); font-weight: 650; display: block; margin-bottom: 5px; }
+.tracker-recipe { display: flex; gap: 5px; align-items: baseline; text-align: left; background: none; border: 0; padding: 0; font-size: 15px; font-weight: 800; line-height: 1.4; color: var(--ink); }
+.tracker-recipe svg { flex-shrink: 0; color: #77936a; }
+.tracker-recipe:hover { color: #486548; }
+.tracker-meal-main p { color: var(--dashboard-muted); font-size: 11px; margin: 6px 0 0; line-height: 1.4; }
+.tracker-meal-toggle { display: inline-flex; align-items: center; gap: 7px; justify-content: center; min-height: 37px; border-radius: 9px; border: 1px solid #d5dacb; padding: 8px 11px; background: #f5f2e9; font-size: 12px; font-weight: 700; color: #486548; white-space: nowrap; }
+.tracker-meal-toggle:hover:not(:disabled) { background: #e9eddf; }
+.tracker-meal-toggle[aria-pressed="true"] { background: #dfe9d6; border-color: #cddac2; color: #35523b; }
+.tracked-meal-label { background: #dfe9d6; color: #35523b; }
+.tracker-unchecked { width: 14px; height: 14px; border: 1px solid #809275; border-radius: 4px; }
+.tracker-nutrient { display: grid; gap: 9px; padding: 14px 0; border-top: 1px solid var(--dashboard-line); }
+.tracker-nutrient > div:first-child, .tracker-nutrient-meta { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+.tracker-nutrient > div:first-child span { font-size: 12px; font-weight: 700; }
+.tracker-nutrient strong { font-size: 21px; font-weight: 800; letter-spacing: -.045em; }
+.tracker-nutrient strong small, .tracker-nutrient-meta { color: var(--dashboard-muted); font-size: 11px; letter-spacing: normal; }
+.tracker-stock-review p { font-size: 12px; margin: 5px 0; }
 .monthly-history { margin-bottom: 16px; }
 .history-month { min-height: 34px; padding: 6px 10px; border: 1px solid var(--dashboard-line); border-radius: 8px; background: #f5f2e9; color: var(--ink); font-size: 12px; font-weight: 700; }
 .history-totals { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; padding: 3px 0 17px; }
@@ -211,10 +259,10 @@
   .dashboard-brand { width: auto; padding: 0 3px; margin: 0 0 8px; }
   .dashboard-brand .brand { display: inline-block; font-size: 26px; }
   .dashboard-brand-compact { display: none; }
-  .dashboard-nav { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 3px; }
+  .dashboard-nav { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 3px; }
   .dashboard-nav a { min-height: 44px; display: grid; justify-items: center; justify-content: center; gap: 4px; padding: 5px 2px; font-size: 9px; }
   .dashboard-nav a svg { width: 17px; height: 17px; }
-  .dashboard-nav a span { position: static; width: auto; height: auto; clip-path: none; white-space: nowrap; }
+  .dashboard-nav a span { position: static; width: auto; height: auto; clip-path: none; white-space: normal; text-align: center; }
   .dashboard-side-footer { display: none; }
   .dashboard-topbar { height: 57px; padding-inline: 15px; gap: 10px; }
   .dashboard-breadcrumb { font-size: 10px; }
@@ -231,6 +279,16 @@
   .dashboard-metric small { font-size: 10px; }
   .dashboard-chart-row, .dashboard-detail-row, .dashboard-stock-columns, .account-dashboard .workspace { grid-template-columns: 1fr; gap: 12px; }
   .dashboard-panel { padding: 15px; }
+  .tracker-summary { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 13px; }
+  .tracker-summary-title { grid-column: 1 / -1; }
+  .tracker-open { grid-column: 1 / -1; justify-self: start; }
+  .tracker-workspace { grid-template-columns: 1fr; gap: 12px; }
+  .tracker-days { gap: 4px; }
+  .tracker-day { padding: 9px 3px; }
+  .tracker-day strong { font-size: 19px; }
+  .tracker-week-progress { min-width: 0; }
+  .tracker-meal { gap: 9px; }
+  .tracker-meal-toggle { font-size: 11px; padding: 8px; }
   .history-totals { gap: 9px; }
   .history-totals > div { padding-right: 9px; }
   .history-totals strong { font-size: 18px; }
@@ -245,7 +303,7 @@
   .account-dashboard .settings, .account-dashboard .results { padding: 16px; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .chart-bar-fill, .history-chart-bar, .history-chart-week, .dashboard-primary, .dashboard-nav a { transition: none; }
+  .chart-bar-fill, .history-chart-bar, .history-chart-week, .tracker-progress-track i, .tracker-day, .dashboard-primary, .dashboard-nav a { transition: none; }
 }
 .dashboard-heading-actions { display: flex; flex-wrap: wrap; gap: 7px; align-items: center; justify-content: flex-end; }
 .dashboard-secondary { display: inline-flex; align-items: center; justify-content: center; min-height: 42px; border: 1px solid #d5dacb; border-radius: 10px; padding: 9px 13px; font-size: 12px; font-weight: 750; color: var(--dashboard-green); background: var(--dashboard-card); transition: background .16s; }
