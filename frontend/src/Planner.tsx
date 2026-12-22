@@ -49,6 +49,7 @@ function readPantry(): Record<string, string> {
 async function api<T>(url: string, body?: unknown, method = body === undefined ? 'GET' : 'POST'): Promise<T> {
   const response = await fetch(url, body === undefined ? { method } : { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
   if (!response.ok) {
+    if (!demoMode && response.status === 401) location.replace(base + '#login');
     const result = await response.json().catch(() => null);
     throw new Error(typeof result?.detail === 'string' ? result.detail : 'Проверьте параметры и попробуйте ещё раз.');
   }
@@ -81,7 +82,7 @@ function NutrientRow({ values }: { values: Nutrients }) {
   return <div className="nutrient-row">{values.map((value, i) => <div key={i}><span>{nutrientLabels[i]}</span><strong>{format(value)} <small>{nutrientUnits[i]}</small></strong></div>)}</div>;
 }
 
-export function Planner({ account, onLogin }: { account?: ReactNode; onLogin?: () => void }) {
+export function Planner({ account }: { account?: ReactNode }) {
   const signedIn = Boolean(account);
   const [demo, setDemo] = useState<DemoData | null>(null);
   const [catalog, setCatalog] = useState<Catalog | null>(null);
@@ -459,9 +460,8 @@ export function Planner({ account, onLogin }: { account?: ReactNode; onLogin?: (
                   </div>}
                 </div>
               : <button className="nav-cta save-menu" disabled={swapPending} onClick={() => {
-                  if (!signedIn) { onLogin?.(); return; }
                   setSaveError(''); setTitle(days.length === 7 ? 'Меню на неделю' : 'Меню на день');
-                }}>{signedIn ? 'Сохранить рацион' : 'Войти, чтобы сохранить'}</button>)}
+                }}>Сохранить рацион</button>)}
             {plan.status === 'feasible' && <p className="notice">Найден допустимый план. Оптимальность не доказана за отведённое время.</p>}
             <div className="result-tabs" role="group" aria-label="Раздел результатов"><button type="button" aria-pressed={tab === 'menu'} onClick={() => setTab('menu')}>Меню</button><button type="button" aria-pressed={tab === 'basket'} onClick={() => setTab('basket')}>Покупки <span>{toBuy.length}</span></button></div>
             {tab === 'menu' ? <div className="menu-result">

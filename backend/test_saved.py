@@ -8,7 +8,7 @@ from unittest.mock import patch
 
 from fastapi.testclient import TestClient
 
-from backend.api import app, plan_owner, plans, require_user
+from backend.api import app, plans, require_user
 from backend.catalog import connect
 from backend.retail import import_offers
 
@@ -18,8 +18,6 @@ class SavedMenus(unittest.TestCase):
         client = TestClient(app)
         self.assertEqual(client.get('/api/saved').status_code, 401)
         self.addCleanup(app.dependency_overrides.pop, require_user, None)
-        self.addCleanup(app.dependency_overrides.pop, plan_owner, None)
-        app.dependency_overrides[plan_owner] = lambda: app.dependency_overrides[require_user]()
         with TemporaryDirectory() as folder, patch('backend.saved.DATABASE', Path(folder) / 'test.db'), patch('backend.api.DATABASE', Path(folder) / 'catalog.sqlite3'):
             copyfile(Path(__file__).resolve().parents[1] / 'catalog.sqlite3', Path(folder) / 'catalog.sqlite3')
             app.dependency_overrides[require_user] = lambda: 'a'
@@ -60,9 +58,7 @@ class SavedMenus(unittest.TestCase):
     def test_store_products_survive_save_and_restore(self):
         client = TestClient(app)
         self.addCleanup(app.dependency_overrides.pop, require_user, None)
-        self.addCleanup(app.dependency_overrides.pop, plan_owner, None)
         app.dependency_overrides[require_user] = lambda: 'store-test'
-        app.dependency_overrides[plan_owner] = lambda: 'store-test'
         with TemporaryDirectory() as folder:
             catalog = Path(folder) / 'catalog.sqlite3'
             copyfile(Path(__file__).resolve().parents[1] / 'catalog.sqlite3', catalog)

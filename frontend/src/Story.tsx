@@ -3,7 +3,7 @@ import { scrollToChapter, startStoryMotion } from './storyMotion';
 
 const base = import.meta.env.BASE_URL;
 const demoMode = import.meta.env.MODE === 'pages';
-const destination = demoMode ? '?demo' : '#planner';
+const destination = demoMode ? '?demo' : '#login';
 const titles = ['Начало', 'Цели и бюджет', 'Продуктовая корзина', 'Твой рацион'];
 
 export function Arrow({ down = false }: { down?: boolean }) {

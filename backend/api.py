@@ -10,9 +10,9 @@ from threading import Lock
 from typing import Literal
 from uuid import uuid4
 
-from fastapi import Depends, FastAPI, HTTPException, Request, Response
+from fastapi import Depends, FastAPI, HTTPException
 from fastapi.responses import FileResponse
-from .auth import current, require_user, router
+from .auth import require_user, router
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
@@ -116,37 +116,17 @@ def stores():
         return dict(retailers=[dict(code=code, name=name) for code, name in STORES.items()], snapshots=list(locations.values()))
 
 
-def guest_owner(request: Request):
-    key = request.cookies.get('ration_guest', '')
-    if len(key) == 32 and all(char in '0123456789abcdef' for char in key):
-        return f'guest:{key}'
-    return None
-
-
-def plan_owner(request: Request, response: Response):
-    user = current(request)
-    if user:
-        return user['sub']
-    owner = guest_owner(request)
-    if owner:
-        return owner
-    key = uuid4().hex
-    response.set_cookie('ration_guest', key, max_age=86400, httponly=True,
-                        secure=request.url.scheme == 'https', samesite='lax')
-    return f'guest:{key}'
-
-
-def cached_plan(owner, key, request):
+def cached_plan(owner, key):
     with plans_lock:
-        for candidate in (owner, guest_owner(request)):
-            if candidate is not None and (candidate, key) in plans:
-                plans.move_to_end((candidate, key))
-                return plans[candidate, key]
-    return None
+        lookup = (owner, key)
+        if lookup in plans:
+            plans.move_to_end(lookup)
+            return plans[lookup]
+        return None
 
 
 @app.post('/api/plan')
-def calculate(request: PlanRequest, owner: str = Depends(plan_owner)):
+def calculate(request: PlanRequest, owner: str = Depends(require_user)):
     with closing(connect(DATABASE)) as db:
         try:
             store = None
@@ -193,8 +173,8 @@ def run_plan(db, request, as_of, store, shopping):
 
 
 @app.post('/api/shopping')
-def replan_shopping(request: ShoppingRequest, http: Request, owner: str = Depends(plan_owner)):
-    plan = cached_plan(owner, request.plan_id, http)
+def replan_shopping(request: ShoppingRequest, owner: str = Depends(require_user)):
+    plan = cached_plan(owner, request.plan_id)
     if plan is None:
         raise HTTPException(404, 'Срок действия плана истёк. Рассчитай меню заново.')
     if not plan.get('store'):
@@ -214,8 +194,8 @@ def replan_shopping(request: ShoppingRequest, http: Request, owner: str = Depend
 
 
 @app.post('/api/swap')
-def change_meal(request: SwapRequest, http: Request, owner: str = Depends(plan_owner)):
-    plan = cached_plan(owner, request.plan_id, http)
+def change_meal(request: SwapRequest, owner: str = Depends(require_user)):
+    plan = cached_plan(owner, request.plan_id)
     if plan is None:
         raise HTTPException(status_code=404, detail='Срок действия плана истёк. Рассчитайте меню заново.')
     with closing(connect(DATABASE)) as db:
@@ -237,8 +217,8 @@ class SaveRequest(BaseModel):
 
 
 @app.post('/api/saved')
-def save_menu(request: SaveRequest, http: Request, owner: str = Depends(require_user)):
-    plan = cached_plan(owner, request.plan_id, http)
+def save_menu(request: SaveRequest, owner: str = Depends(require_user)):
+    plan = cached_plan(owner, request.plan_id)
     if not plan:
         raise HTTPException(404, 'Срок действия плана истёк. Рассчитай меню заново.')
     if not request.title.strip():
