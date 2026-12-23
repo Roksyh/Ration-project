@@ -133,6 +133,7 @@ function ShoppingProductName({ name, retailer }: { name: string; retailer?: stri
 
 export function Planner({ account }: { account?: ReactNode }) {
   const signedIn = Boolean(account);
+  const showDashboard = signedIn || demoMode;
   const [demo, setDemo] = useState<DemoData | null>(null);
   const [catalog, setCatalog] = useState<Catalog | null>(null);
   const [catalogError, setCatalogError] = useState('');
@@ -160,7 +161,7 @@ export function Planner({ account }: { account?: ReactNode }) {
   const [error, setError] = useState('');
   const [dirty, setDirty] = useState(false);
   const [day, setDay] = useState(0);
-  const [tab, setTab] = useState<'menu' | 'basket'>('menu');
+  const [tab, setTab] = useState<'menu' | 'basket'>(() => location.hash === '#basket' ? 'basket' : 'menu');
   const [recipe, setRecipe] = useState<Meal | null>(null);
   const [swap, setSwap] = useState<Swap | null>(null);
   const [swapPending, setSwapPending] = useState(false);
@@ -175,7 +176,7 @@ export function Planner({ account }: { account?: ReactNode }) {
   const [checked, setChecked] = useState<string[]>([]);
   const resultRef = useRef<HTMLDivElement>(null);
   const planLoadVersion = useRef(0);
-  const [view, setView] = useState<DashboardView>(() => demoMode ? 'plan' : dashboardView(location.hash));
+  const [view, setView] = useState<DashboardView>(() => dashboardView(location.hash, demoMode));
   const library = view === 'saved';
   const [openPantryRequested, setOpenPantryRequested] = useState(false);
   const [items, setItems] = useState<Saved[]>();
@@ -207,8 +208,7 @@ export function Planner({ account }: { account?: ReactNode }) {
 
   useEffect(() => {
     const change = () => {
-      if (demoMode) return;
-      const next = dashboardView(location.hash);
+      const next = dashboardView(location.hash, demoMode);
       setView(next);
       if (next === 'basket') setTab('basket');
       if (next === 'plan') setTab('menu');
@@ -351,7 +351,10 @@ export function Planner({ account }: { account?: ReactNode }) {
   function loadCatalog() {
     setCatalogError('');
     if (demoMode) {
-      api<DemoData>(`${base}demo.json`).then(data => { setDemo(data); setCatalog(data.catalog); }).catch(() => setCatalogError('Не удалось загрузить готовые примеры.'));
+      api<DemoData>(`${base}demo.json`).then(data => {
+        setDemo(data); setCatalog(data.catalog);
+        setResult(current => current ?? data.plans[7]);
+      }).catch(() => setCatalogError('Не удалось загрузить готовые примеры.'));
     } else {
       api<Catalog>('/api/catalog').then(setCatalog).catch(() => setCatalogError('Каталог недоступен. Проверьте подключение к локальному серверу.'));
     }
@@ -419,7 +422,7 @@ export function Planner({ account }: { account?: ReactNode }) {
 
   function showTab(next: 'menu' | 'basket') {
     setTab(next);
-    if (signedIn && view === 'basket' && next === 'menu') location.hash = 'planner';
+    if (showDashboard && view === 'basket' && next === 'menu') location.hash = 'planner';
   }
 
   function editStock() {
@@ -669,13 +672,14 @@ export function Planner({ account }: { account?: ReactNode }) {
         <div><strong>{money(item.total)}</strong><button className="nav-cta" disabled={opening || pending || saving} onClick={() => restore(item)}>Открыть <Arrow /></button></div>
       </article>)}</div>
     </section> :
-    signedIn && view === 'overview' ? <div className="planner-shell">
+    showDashboard && view === 'overview' ? <div className="planner-shell">
+      {demoMode && catalogError && <p className="notice error" role="alert">{catalogError} <button type="button" className="text-button" onClick={loadCatalog}>Повторить</button></p>}
       {error && <p className="notice error" role="alert">{error}</p>}
       {plan && !plan.basket && <p className="notice error" role="alert">{statusText(plan)} <a href="#planner" className="text-button">Изменить параметры</a></p>}
       <DashboardOverview plan={plan} days={days} targets={dashboardGoals} budget={draftBudget} period={overviewPeriod}
         storeName={activeStoreName} selectedDay={day} onDay={setDay} stock={predictedStock.length ? predictedStock : availableStock}
         expectedStock={predictedStock.length > 0} actual={receiptTotal === '' ? null : actualTotal} checkedCount={checked.length}
-        pending={pending} weekStatus={weekStatus} history={history} historyError={historyError}
+        pending={pending} weekStatus={weekStatus} history={demoMode ? [] : history} historyError={historyError}
         retryHistory={() => setHistoryVersion(version => version + 1)}
         tracker={currentWeek && week?.started_on ? <TrackerSummary days={days} completed={completedMeals} startedOn={week.started_on} /> : undefined} actions={<>
           {result?.plan_id && plan?.inputs && <button type="button" className="dashboard-secondary" disabled={!canReroll}
@@ -683,7 +687,7 @@ export function Planner({ account }: { account?: ReactNode }) {
           {result?.plan_id && days.length === 7 && !currentWeek && week !== undefined &&
             <button type="button" className="dashboard-secondary" disabled={dirty || pending || saving || swapPending || weekBusy || shelfEdits.length > 0}
               onClick={startWeek}>{week?.active ? 'Обновить неделю' : 'Начать неделю'}</button>}
-          {result?.plan_id && (plan?.mode ?? 'fitness') === 'fitness' &&
+          {signedIn && result?.plan_id && (plan?.mode ?? 'fitness') === 'fitness' &&
             <button type="button" className="dashboard-secondary" disabled={dirty || pending || saving || swapPending || weekBusy || shelfEdits.length > 0} onClick={compareEconomy}>Найти дешевле</button>}
         </>} />
     </div> : signedIn && view === 'tracker' ? <section className="planner-shell">
@@ -696,9 +700,9 @@ export function Planner({ account }: { account?: ReactNode }) {
         <p>{week === undefined ? 'Проверяем сохранённый план.' : week?.active ? 'После открытия ты сможешь просматривать и отмечать приёмы пищи.' : 'Составь рацион на семь дней и начни неделю, чтобы вести трекер.'}</p>
         {week !== undefined && !week?.active && <a className="dashboard-primary" href="#planner">Составить рацион <Arrow /></a>}
       </section>}
-    </section> : signedIn && view === 'stock' ? <section className="planner-shell">
+    </section> : showDashboard && view === 'stock' ? <section className="planner-shell">
       <div className="dashboard-heading"><div><h1>Домашние <em>запасы</em></h1><p>Продукты, которые можно использовать при планировании.</p></div>
-        <button type="button" className="dashboard-primary" onClick={editStock}>Уточнить запасы <Arrow /></button></div>
+        {!demoMode && <button type="button" className="dashboard-primary" onClick={editStock}>Уточнить запасы <Arrow /></button>}</div>
       {weekStatus}
       <div className="dashboard-stock-columns">
         <section className="dashboard-panel"><div className="dashboard-panel-head"><div><h2>Уже есть дома</h2><p>{availableStock.length} позиций</p></div></div><StockTable entries={availableStock} /></section>
@@ -706,11 +710,11 @@ export function Planner({ account }: { account?: ReactNode }) {
       </div>
     </section> :
     <div className="planner-shell">
-      {signedIn ? <div className="dashboard-heading"><div><h1>{view === 'basket' ? 'Покупки' : 'Планировщик'} <em>{view === 'basket' ? 'на период' : 'рациона'}</em></h1><p>{view === 'basket' ? 'Список упаковок и сверка цен' : 'Настрой цели и бюджет'}</p></div>{view === 'basket' && <a className="dashboard-primary" href="#planner">Параметры рациона <Arrow /></a>}</div>
+      {showDashboard ? <div className="dashboard-heading"><div><h1>{view === 'basket' ? 'Покупки' : 'Планировщик'} <em>{view === 'basket' ? 'на период' : 'рациона'}</em></h1><p>{view === 'basket' ? (demoMode ? 'Список покупок для примера' : 'Список упаковок и сверка цен') : demoMode ? 'Готовые примеры рациона' : 'Настрой цели и бюджет'}</p></div>{view === 'basket' && <a className="dashboard-primary" href="#planner">Параметры рациона <Arrow /></a>}</div>
         : <div className="planner-heading"><div><p className="eyebrow"><span /> Планировщик питания</p><h2>Собери свой <em>рацион.</em></h2></div><p>Открой готовый пример расчёта на день или неделю.</p></div>}
       {weekStatus}
-      <div className={`workspace ${signedIn && view === 'basket' ? 'workspace-basket' : ''}`}>
-        {(!signedIn || view === 'plan') && <form className="settings" onSubmit={submitPlan}>
+      <div className={`workspace ${showDashboard && view === 'basket' ? 'workspace-basket' : ''}`}>
+        {(!showDashboard || view === 'plan') && <form className="settings" onSubmit={submitPlan}>
           {demoMode && <div className="notice" role="status">Демонстрационная версия. Примеры рассчитаны алгоритмом RationOpt. Для изменения параметров и последовательных замен нужен запущенный сервер.</div>}
           {demoMode && catalogError && <p className="notice error">{catalogError} <button type="button" className="text-button" onClick={loadCatalog}>Повторить</button></p>}
           <fieldset disabled={saving || pending || swapPending || weekBusy}>
@@ -901,7 +905,7 @@ export function Planner({ account }: { account?: ReactNode }) {
           <button type="button" className="pill outline" disabled={saving} onClick={() => setTitle(null)}>Отмена</button></div>
       </form>
     </Modal>}
-    {!signedIn && <footer className="planner-footer"><Brand /><span>Планирование питания с учётом бюджета и КБЖУ.</span><a href={base}>На главную</a></footer>}
+    {!showDashboard && <footer className="planner-footer"><Brand /><span>Планирование питания с учётом бюджета и КБЖУ.</span><a href={base}>На главную</a></footer>}
     {recipe && <Modal title={recipe.name} onClose={() => setRecipe(null)}><p className="dialog-subtitle">{format(recipe.portions)} порц. · {mealNames[recipe.meal]}</p><NutrientRow values={recipe.nutrients} /><h4>Ингредиенты</h4><div className="ingredients">{Object.entries(recipe.ingredients).map(([name, qty]) => <div key={name}><span>{name}</span><b>{format(qty)} {units[catalog?.products.find(product => product.name === name)?.unit ?? ''] ?? ''}</b></div>)}</div><h4>Приготовление</h4><p className="instructions">{selectedRecipe?.instructions ?? 'Инструкция пока недоступна.'}</p>{selectedRecipe?.source_url && <a className="text-button" href={selectedRecipe.source_url} target="_blank" rel="noreferrer">Источник идеи рецепта ↗</a>}</Modal>}
     {shelf && <Modal title="Цена и наличие в магазине" onClose={() => setShelf(null)}>
       <p className="dialog-subtitle">{shelf.pack.title ?? shelf.item.name} · {format(shelf.pack.size)} {units[shelf.item.unit]}</p>
@@ -967,6 +971,6 @@ export function Planner({ account }: { account?: ReactNode }) {
       </> : swap ? <p className="notice" role="status">{statusText(swap)}</p> : null}
     </Modal>}
   </>;
-  return <main className="planner" id="planner">{signedIn ? <DashboardShell view={view} account={account}>{contents}</DashboardShell>
+  return <main className="planner" id="planner">{showDashboard ? <DashboardShell view={view} demo={demoMode} account={demoMode ? <a className="nav-cta" href="?landing">О сервисе</a> : account}>{contents}</DashboardShell>
     : <><header className="planner-nav"><a href={base} aria-label="В начало"><Brand /></a><a href={base} className="back-link">← На главную</a></header>{contents}</>}</main>;
 }

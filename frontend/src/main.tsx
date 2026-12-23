@@ -125,6 +125,6 @@ function Account() {
 const pages = import.meta.env.MODE === 'pages';
 createRoot(document.getElementById('root')!).render(
   <StrictMode><Suspense fallback={<p>Загрузка…</p>}>
-    {pages ? (location.search === '?demo' ? <Planner /> : <Story />) : <Account />}
+    {pages ? (location.search === '?landing' ? <Story /> : <Planner />) : <Account />}
   </Suspense></StrictMode>,
 );

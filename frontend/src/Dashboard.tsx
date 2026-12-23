@@ -17,25 +17,29 @@ export const dashboardLinks: { id: DashboardView; hash: string; label: string; i
   { id: 'saved', hash: '#saved', label: 'Мои рационы', icon: Bookmark },
 ];
 
-export function dashboardView(hash: string): DashboardView {
-  return dashboardLinks.find(link => link.hash === hash)?.id ?? 'overview';
+const demoLinks = dashboardLinks.filter(link => link.id !== 'tracker' && link.id !== 'saved');
+
+export function dashboardView(hash: string, demo = false): DashboardView {
+  return (demo ? demoLinks : dashboardLinks).find(link => link.hash === hash)?.id ?? 'overview';
 }
 
-export function DashboardShell({ view, account, children }: { view: DashboardView; account: ReactNode; children: ReactNode }) {
+export function DashboardShell({ view, account, demo = false, children }: { view: DashboardView; account: ReactNode; demo?: boolean; children: ReactNode }) {
+  const links = demo ? demoLinks : dashboardLinks;
+  const workspace = demo ? 'Демо RationOpt' : 'Личный кабинет';
   return <div className="account-dashboard">
     <aside className="dashboard-sidebar">
       <a href="#overview" className="dashboard-brand" aria-label="RationOpt, обзор"><Brand /><span className="dashboard-brand-compact" aria-hidden="true">r<b>.</b></span></a>
       <nav className="dashboard-nav" aria-label="Навигация по кабинету">
-        {dashboardLinks.map(({ id, hash, label, icon: Icon }) =>
+        {links.map(({ id, hash, label, icon: Icon }) =>
           <a key={id} href={hash} aria-current={view === id ? 'page' : undefined}>
             <Icon size={19} strokeWidth={1.8} aria-hidden="true" /><span>{label}</span>
           </a>
         )}
       </nav>
-      <div className="dashboard-side-footer"><span className="dashboard-status-dot" /> Личный кабинет</div>
+      <div className="dashboard-side-footer"><span className="dashboard-status-dot" /> {workspace}</div>
     </aside>
     <div className="dashboard-content">
-      <header className="dashboard-topbar"><div className="dashboard-breadcrumb">Личный кабинет <span>/</span> <b>{dashboardLinks.find(link => link.id === view)?.label}</b></div>{account}</header>
+      <header className="dashboard-topbar"><div className="dashboard-breadcrumb">{workspace} <span>/</span> <b>{links.find(link => link.id === view)?.label}</b></div>{account}</header>
       {children}
     </div>
   </div>;
