@@ -58,7 +58,7 @@
     npm --prefix frontend ci
     npm --prefix frontend run build:pages
 
-GitHub Pages публикует папку `/docs` из ветки `main` после отправки изменений на GitHub. Адрес сайта: https://roksyh.github.io/Ration-project/.
+Для публикации из `main` в настройках GitHub Pages администратор выбирает Deploy from a branch, ветку `main` и папку `/docs`. Адрес сайта: https://roksyh.github.io/Ration-project/.
 
 ## Технические решения
 
